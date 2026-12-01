@@ -1,0 +1,118 @@
+{
+  "name": "finext-community",
+  "productName": "Finext Community",
+  "version": "1.10.5",
+  "private": true,
+  "description": "Finext Community. Hub multi-PC, mensajeria, listas, flujos y clips.",
+  "author": "Finext",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "electron:dev": "set FINEEXT_DEV=1&& electron .",
+    "build": "vite build",
+    "start": "electron .",
+    "dist": "vite build && electron-builder --win nsis",
+    "dist:win": "vite build && electron-builder --win nsis",
+    "dist:mac": "vite build && electron-builder --mac dmg",
+    "dist:mac:unsigned": "vite build && electron-builder --mac dmg -c.mac.identity=null"
+  },
+  "dependencies": {
+    "sql.js": "^1.17.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@fontsource/lato": "^5.2.7",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "png-to-ico": "^3.0.2",
+    "rcedit": "^4.0.1",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.7"
+  },
+  "build": {
+    "appId": "com.finext.community",
+    "productName": "Finext Community",
+    "afterPack": "./build/afterPack.cjs",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "signAndEditExecutable": false
+    },
+    "mac": {
+      "category": "public.app-category.business",
+      "icon": "icon.png",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Finext Community necesita el micrófono para las reuniones.",
+        "NSCameraUsageDescription": "Finext Community necesita la cámara para las reuniones.",
+        "NSDesktopFolderUsageDescription": "Finext Community puede adjuntar archivos del escritorio."
+      },
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Finext Community",
+      "icon": "icon.png",
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "shortcutName": "Finext Community",
+      "uninstallDisplayName": "Finext Community",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "installerHeaderIcon": "icon.ico"
+    }
+  }
+}

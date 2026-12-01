@@ -1,0 +1,18 @@
+services:
+  finext-hub:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: finext-community-hub
+    restart: unless-stopped
+    ports:
+      - "47910:47910"
+    environment:
+      FINEEXT_HUB_HOST: "0.0.0.0"
+      FINEEXT_HUB_PORT: "47910"
+      FINEEXT_DATA_DIR: "/data"
+    volumes:
+      - finext_hub_data:/data
+
+volumes:
+  finext_hub_data:
