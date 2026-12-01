@@ -69,7 +69,13 @@ function emptyWorkspace(name, memberIds) {
     clips: [],
     scheduled: [],
     areas: [],
+    vault: { salt: "", verifier: "", accessUserIds: [], entries: [] },
+    signatures: [],
   };
+}
+
+function blankVault() {
+  return { salt: "", verifier: "", accessUserIds: [], entries: [] };
 }
 
 function packState(users, workspaces, activeWorkspaceId) {
@@ -90,6 +96,8 @@ function packState(users, workspaces, activeWorkspaceId) {
     clips: active.clips || [],
     scheduled: active.scheduled || [],
     areas: active.areas || [],
+    vault: active.vault || blankVault(),
+    signatures: active.signatures || [],
     _workspaces: workspaces,
   };
 }
@@ -165,6 +173,10 @@ async function createHub(userDataDir) {
     space.clips = space.clips || [];
     space.scheduled = space.scheduled || [];
     space.areas = space.areas || [];
+    space.vault = space.vault || blankVault();
+    space.vault.entries = Array.isArray(space.vault.entries) ? space.vault.entries : [];
+    space.vault.accessUserIds = Array.isArray(space.vault.accessUserIds) ? space.vault.accessUserIds : [];
+    space.signatures = Array.isArray(space.signatures) ? space.signatures : [];
     for (const id of staffIds) {
       if (!space.memberIds.includes(id)) space.memberIds.push(id);
     }
@@ -185,6 +197,8 @@ async function createHub(userDataDir) {
   state.clips = state.clips || [];
   state.scheduled = state.scheduled || [];
   state.areas = state.areas || [];
+  state.vault = state.vault || blankVault();
+  state.signatures = state.signatures || [];
   state.dbError = staffResult.error || null;
   state.dbSyncedAt = Date.now();
 
@@ -201,6 +215,8 @@ async function createHub(userDataDir) {
     active.clips = state.clips || [];
     active.scheduled = state.scheduled || [];
     active.areas = state.areas || [];
+    active.vault = state.vault || blankVault();
+    active.signatures = state.signatures || [];
     const payload = {
       version: 3,
       users: state.users,
@@ -218,7 +234,32 @@ async function createHub(userDataDir) {
   const clients = new Set();
   const presence = new Map();
 
-  function publicState() {
+  function isVaultAdmin(user) {
+    if (!user) return false;
+    return /owner|admin/i.test(String(user.role || ""))
+      || /administrador|maestro|director|ceo|cto/i.test(String(user.title || ""));
+  }
+  function canUseVault(userId) {
+    const user = state.users.find((item) => item.id === userId);
+    if (!user) return false;
+    if (isVaultAdmin(user)) return true;
+    const vault = state.vault || blankVault();
+    return (vault.accessUserIds || []).includes(userId);
+  }
+  function vaultFor(userId) {
+    const vault = state.vault || blankVault();
+    if (!canUseVault(userId)) {
+      return { salt: "", verifier: "", accessUserIds: [], entries: [], denied: true };
+    }
+    return {
+      salt: vault.salt || "",
+      verifier: vault.verifier || "",
+      accessUserIds: [...(vault.accessUserIds || [])],
+      entries: [...(vault.entries || [])],
+      denied: false,
+    };
+  }
+  function publicState(forUserId) {
     return {
       version: 3,
       users: state.users.map((user) => ({ ...user, presence: presence.get(user.id) || "offline" })),
@@ -235,6 +276,8 @@ async function createHub(userDataDir) {
       clips: state.clips || [],
       scheduled: (state.scheduled || []).filter((item) => !item.sent),
       areas: state.areas || [],
+      vault: vaultFor(forUserId),
+      signatures: state.signatures || [],
       dbError: state.dbError || null,
       dbSyncedAt: state.dbSyncedAt || null,
     };
@@ -254,7 +297,10 @@ async function createHub(userDataDir) {
     }
   }
   function snapshotAll() {
-    broadcast({ type: "snapshot", state: publicState() });
+    for (const client of clients) {
+      if (client.readyState !== 1) continue;
+      send(client, { type: "snapshot", state: publicState(client.userId || "") });
+    }
   }
   function member(channel, userId) {
     return Boolean(channel && channel.memberIds.includes(userId));
@@ -275,6 +321,8 @@ async function createHub(userDataDir) {
       current.clips = state.clips || [];
       current.scheduled = state.scheduled || [];
       current.areas = state.areas || [];
+      current.vault = state.vault || blankVault();
+      current.signatures = state.signatures || [];
     }
     state.activeWorkspaceId = next.id;
     state.channels = next.channels;
@@ -288,6 +336,8 @@ async function createHub(userDataDir) {
     state.clips = next.clips || [];
     state.scheduled = next.scheduled || [];
     state.areas = next.areas || [];
+    state.vault = next.vault || blankVault();
+    state.signatures = next.signatures || [];
     rooms.clear();
     return true;
   }
@@ -318,12 +368,17 @@ async function createHub(userDataDir) {
   }
 
   function addFiles(list) {
-    return (Array.isArray(list) ? list : []).slice(0, 4).map((file) => ({
-      id: uid("f"),
-      name: String(file.name || "archivo").slice(0, 180),
-      mime: String(file.mime || "application/octet-stream").slice(0, 120),
-      dataUrl: String(file.dataUrl || "").slice(0, 1_800_000),
-    })).filter((file) => file.dataUrl || file.name);
+    return (Array.isArray(list) ? list : []).slice(0, 4).map((file) => {
+      const mime = String(file.mime || "application/octet-stream").slice(0, 120);
+      const isAudio = mime.startsWith("audio/") || /\.(wav|webm|ogg|mp3|m4a)$/i.test(String(file.name || ""));
+      const max = isAudio ? 4_500_000 : 1_800_000;
+      return {
+        id: uid("f"),
+        name: String(file.name || "archivo").slice(0, 180),
+        mime,
+        dataUrl: String(file.dataUrl || "").slice(0, max),
+      };
+    }).filter((file) => file.dataUrl || file.name);
   }
 
   function apply(op, actorId) {
@@ -711,6 +766,192 @@ async function createHub(userDataDir) {
       state.clips = (state.clips || []).filter((item) => !(item.id === op.id && item.userId === actorId));
     } else if (op.type === "scheduled.cancel") {
       state.scheduled = (state.scheduled || []).filter((item) => !(item.id === op.id && item.userId === actorId && !item.sent));
+    } else if (op.type === "vault.setup") {
+      if (!isVaultAdmin(actor)) return;
+      state.vault = state.vault || blankVault();
+      if (state.vault.salt && state.vault.verifier) return;
+      const salt = String(op.salt || "").slice(0, 128);
+      const verifier = String(op.verifier || "").slice(0, 4000);
+      if (!salt || !verifier) return;
+      const access = Array.isArray(op.accessUserIds)
+        ? [...new Set(op.accessUserIds.map((id) => String(id).slice(0, 80)).filter(Boolean))].slice(0, 200)
+        : [];
+      if (!access.includes(actorId)) access.push(actorId);
+      state.vault = { salt, verifier, accessUserIds: access, entries: [] };
+    } else if (op.type === "vault.setAccess") {
+      if (!isVaultAdmin(actor)) return;
+      state.vault = state.vault || blankVault();
+      if (!state.vault.salt) return;
+      const access = Array.isArray(op.accessUserIds)
+        ? [...new Set(op.accessUserIds.map((id) => String(id).slice(0, 80)).filter(Boolean))].slice(0, 200)
+        : [];
+      state.vault.accessUserIds = access;
+    } else if (op.type === "vault.upsert") {
+      if (!canUseVault(actorId)) return;
+      state.vault = state.vault || blankVault();
+      if (!state.vault.salt) return;
+      const raw = op.entry || {};
+      const id = String(raw.id || "").slice(0, 80);
+      const secret = String(raw.secret || "").slice(0, 12000);
+      const title = String(raw.title || "").trim().slice(0, 120);
+      if (!id || !secret || !title) return;
+      const entry = {
+        id,
+        title,
+        username: String(raw.username || "").slice(0, 200),
+        url: String(raw.url || "").slice(0, 500),
+        folder: String(raw.folder || "General").slice(0, 40),
+        tags: Array.isArray(raw.tags)
+          ? raw.tags.map((tag) => String(tag).slice(0, 40)).filter(Boolean).slice(0, 12)
+          : [],
+        secret,
+        createdAt: Number(raw.createdAt) || Date.now(),
+        updatedAt: Date.now(),
+        createdBy: String(raw.createdBy || actorId).slice(0, 80),
+        updatedBy: actorId,
+      };
+      const idx = state.vault.entries.findIndex((item) => item.id === id);
+      if (idx >= 0) {
+        entry.createdAt = state.vault.entries[idx].createdAt;
+        entry.createdBy = state.vault.entries[idx].createdBy;
+        state.vault.entries[idx] = entry;
+      } else {
+        state.vault.entries.unshift(entry);
+        state.vault.entries = state.vault.entries.slice(0, 500);
+      }
+    } else if (op.type === "vault.delete") {
+      if (!canUseVault(actorId)) return;
+      state.vault = state.vault || blankVault();
+      const id = String(op.id || "").slice(0, 80);
+      state.vault.entries = (state.vault.entries || []).filter((item) => item.id !== id);
+    } else if (op.type === "sign.create") {
+      state.signatures = state.signatures || [];
+      const title = String(op.title || "").trim().slice(0, 160) || "Documento para firmar";
+      const dataUrl = String(op.dataUrl || "").slice(0, 4_500_000);
+      const fileName = String(op.fileName || "documento.pdf").slice(0, 180);
+      const mime = String(op.mime || "application/pdf").slice(0, 120);
+      if (!dataUrl) return;
+      const rawSigners = Array.isArray(op.signers) ? op.signers : [];
+      const signers = rawSigners.slice(0, 20).map((item, index) => {
+        const email = String(item.email || "").trim().toLowerCase().slice(0, 120);
+        const user = state.users.find((u) => (
+          (item.userId && u.id === item.userId)
+          || (email && String(u.email || "").toLowerCase() === email)
+        ));
+        return {
+          id: uid("sg"),
+          userId: user?.id || (item.userId ? String(item.userId).slice(0, 80) : null),
+          email: email || String(user?.email || "").toLowerCase(),
+          name: String(item.name || user?.name || email || "Firmante").slice(0, 80),
+          status: "pending",
+          signedAt: null,
+          signatureDataUrl: null,
+          order: index,
+        };
+      }).filter((item) => item.email || item.userId);
+      if (!signers.length) return;
+      const doc = {
+        id: uid("sign"),
+        title,
+        channelId: op.channelId || null,
+        messageId: op.messageId || null,
+        fileName,
+        mime,
+        dataUrl,
+        status: "sent",
+        createdBy: actorId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        signers,
+        note: String(op.note || "").slice(0, 2000),
+      };
+      state.signatures.unshift(doc);
+      state.signatures = state.signatures.slice(0, 80);
+      if (doc.channelId) {
+        const names = signers.map((item) => item.name).join(", ");
+        state.messages.push(blankMessage({
+          channelId: doc.channelId,
+          userId: actorId,
+          text: `ha enviado «${doc.title}» a firmar (${doc.id}). Firmantes: ${names}. Usa Más → Firmas o /firmas.`,
+          attachments: [{ id: uid("f"), name: fileName, mime, dataUrl: dataUrl.slice(0, 1_800_000) }],
+        }));
+      }
+    } else if (op.type === "sign.sign") {
+      state.signatures = state.signatures || [];
+      const doc = state.signatures.find((item) => item.id === op.id);
+      if (!doc || doc.status === "cancelled" || doc.status === "completed") return;
+      const actor = state.users.find((user) => user.id === actorId);
+      const signer = (doc.signers || []).find((item) => (
+        item.id === op.signerId
+        || item.userId === actorId
+        || (actor?.email && item.email === String(actor.email).toLowerCase())
+      ));
+      if (!signer || signer.status === "signed") return;
+      const signatureDataUrl = String(op.signatureDataUrl || "").slice(0, 900_000);
+      if (!signatureDataUrl) return;
+      signer.status = "signed";
+      signer.signedAt = Date.now();
+      signer.signatureDataUrl = signatureDataUrl;
+      if (!signer.userId) signer.userId = actorId;
+      doc.updatedAt = Date.now();
+      const pending = (doc.signers || []).filter((item) => item.status === "pending");
+      if (!pending.length) {
+        doc.status = "completed";
+        if (doc.channelId) {
+          state.messages.push(blankMessage({
+            channelId: doc.channelId,
+            userId: actorId,
+            text: `«${doc.title}» (${doc.id}) ya está firmado por todos los firmantes.`,
+          }));
+        }
+      } else if (doc.channelId) {
+        state.messages.push(blankMessage({
+          channelId: doc.channelId,
+          userId: actorId,
+          text: `ha firmado «${doc.title}». Pendientes: ${pending.map((item) => item.name).join(", ")}.`,
+        }));
+      }
+    } else if (op.type === "sign.decline") {
+      state.signatures = state.signatures || [];
+      const doc = state.signatures.find((item) => item.id === op.id);
+      if (!doc || doc.status === "cancelled" || doc.status === "completed") return;
+      const actor = state.users.find((user) => user.id === actorId);
+      const signer = (doc.signers || []).find((item) => (
+        item.id === op.signerId
+        || item.userId === actorId
+        || (actor?.email && item.email === String(actor.email).toLowerCase())
+      ));
+      if (!signer || signer.status !== "pending") return;
+      signer.status = "declined";
+      signer.signedAt = Date.now();
+      doc.status = "cancelled";
+      doc.updatedAt = Date.now();
+      if (doc.channelId) {
+        state.messages.push(blankMessage({
+          channelId: doc.channelId,
+          userId: actorId,
+          text: `ha rechazado firmar «${doc.title}» (${doc.id}).`,
+        }));
+      }
+    } else if (op.type === "sign.cancel") {
+      state.signatures = state.signatures || [];
+      const doc = state.signatures.find((item) => item.id === op.id);
+      if (!doc || doc.createdBy !== actorId) return;
+      doc.status = "cancelled";
+      doc.updatedAt = Date.now();
+      if (doc.channelId) {
+        state.messages.push(blankMessage({
+          channelId: doc.channelId,
+          userId: actorId,
+          text: `ha cancelado la solicitud de firma «${doc.title}» (${doc.id}).`,
+        }));
+      }
+    } else if (op.type === "sign.delete") {
+      state.signatures = state.signatures || [];
+      const doc = state.signatures.find((item) => item.id === op.id);
+      if (!doc) return;
+      if (doc.createdBy !== actorId && !isVaultAdmin(actor)) return;
+      state.signatures = state.signatures.filter((item) => item.id !== op.id);
     } else {
       return;
     }
@@ -798,9 +1039,9 @@ async function createHub(userDataDir) {
             email: String(msg.user.email || "").slice(0, 120),
           });
           socket.userId = user.id;
-          send(socket, { type: "snapshot", state: publicState() });
+          send(socket, { type: "snapshot", state: publicState(user.id) });
           send(socket, { type: "huddles", rooms: roomSnapshot() });
-          broadcast({ type: "snapshot", state: publicState() }, socket);
+          snapshotAll();
         } catch (error) {
           send(socket, { type: "auth.error", error: error.message });
           socket.close();

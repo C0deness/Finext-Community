@@ -47,6 +47,59 @@ export type OrgArea = {
   channelIds: string[];
 };
 
+export type VaultEntry = {
+  id: string;
+  title: string;
+  username: string;
+  url: string;
+  folder: string;
+  tags: string[];
+  /** Ciphertext AES-GCM: iv.base64data */
+  secret: string;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string;
+  updatedBy: string;
+};
+
+export type VaultState = {
+  salt: string;
+  verifier: string;
+  accessUserIds: string[];
+  entries: VaultEntry[];
+  denied?: boolean;
+};
+
+export type SignSignerStatus = "pending" | "signed" | "declined";
+export type SignDocStatus = "draft" | "sent" | "completed" | "cancelled";
+
+export type SignSigner = {
+  id: string;
+  userId: string | null;
+  email: string;
+  name: string;
+  status: SignSignerStatus;
+  signedAt: number | null;
+  signatureDataUrl: string | null;
+  order: number;
+};
+
+export type SignDocument = {
+  id: string;
+  title: string;
+  channelId: string | null;
+  messageId: string | null;
+  fileName: string;
+  mime: string;
+  dataUrl: string;
+  status: SignDocStatus;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  signers: SignSigner[];
+  note: string;
+};
+
 export type Attachment = {
   id: string;
   name: string;
@@ -166,6 +219,8 @@ export type CommunityState = {
   clips?: Clip[];
   scheduled?: ScheduledMessage[];
   areas?: OrgArea[];
+  vault?: VaultState | null;
+  signatures?: SignDocument[];
   workspaces?: WorkspaceSummary[];
   activeWorkspaceId?: string;
   dbError?: string | null;
@@ -251,7 +306,7 @@ export type FinextBridge = {
 };
 
 export type Rail = "home" | "dms" | "activity" | "files" | "later" | "more";
-export type MoreView = "tasks" | "canvas" | "lists" | "workflows" | "clips" | "people" | "prefs" | "admin";
+export type MoreView = "tasks" | "canvas" | "lists" | "workflows" | "clips" | "people" | "prefs" | "admin" | "vault" | "sign";
 
 declare global {
   interface Window {

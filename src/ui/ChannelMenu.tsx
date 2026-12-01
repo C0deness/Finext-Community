@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { Channel } from "../types";
+import { IconBell, IconBellOff, IconCheck, IconChevronRight, IconSplit, IconWindow } from "./icons";
 
 export type NotifyMode = "all" | "mentions" | "mute";
 export type SideSection = { id: string; name: string; channelIds: string[] };
@@ -131,20 +132,20 @@ function Row({ label, caret, open, onEnter, children }: { label: string; caret?:
 }
 
 function Caret() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
+  return <IconChevronRight size={14} />;
 }
 function Check() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M5 10.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
+  return <IconCheck size={14} />;
 }
 function Bell() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M6 8a4 4 0 1 1 8 0c0 3 1.2 3.8 1.2 3.8H4.8S6 11 6 8zM8.5 15a1.5 1.5 0 0 0 3 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>;
+  return <IconBell size={14} />;
 }
 function BellOff() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M4 4l12 12M7 15a3 3 0 0 0 6 0M8 7.2A4 4 0 0 1 14 8c0 1.2.3 2 .7 2.6M6 8c0 3-1.2 3.8-1.2 3.8h7.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>;
+  return <IconBellOff size={14} />;
 }
 function Split() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M4 4h5v12H4zM11 4h5v12h-5z" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>;
+  return <IconSplit size={14} />;
 }
 function WindowIcon() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M4 5h8v8H4zM9 8h7v7H9" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>;
+  return <IconWindow size={14} />;
 }

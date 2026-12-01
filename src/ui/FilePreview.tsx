@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Attachment } from "../types";
+import { IconClose } from "./icons";
 
 function decodeDataUrl(dataUrl: string) {
   try {
@@ -64,7 +65,7 @@ export function FilePreviewModal({ file, onClose }: { file: Attachment | null; o
             <h2>{file.name}</h2>
             <p className="modal-lead">{file.mime || "archivo"} · doble clic abre la vista previa</p>
           </div>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label="Cerrar">✕</button>
+          <button className="icon-btn" type="button" onClick={onClose} aria-label="Cerrar"><IconClose size={16} /></button>
         </header>
 
         <div className="file-preview-body">

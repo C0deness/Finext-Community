@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { formatDay, formatTime } from "../text";
 import type { Attachment, Channel, CommunityState, Message, Reminder, User } from "../types";
 import { FilePreviewModal } from "./FilePreview";
+import { IconBell, IconLater, IconPaperclip, IconStar } from "./icons";
 
 export type ActivityFilter = "all" | "mentions" | "threads" | "reactions";
 export type FilesFilter = "all" | "images" | "docs" | "other";
@@ -81,7 +82,7 @@ export function collectActivity(state: CommunityState, me: User): ActivityItem[]
 
 function titleOf(channel: Channel, users: User[], meId: string) {
   if (channel.displayName?.trim()) return channel.displayName.trim();
-  if (channel.kind === "channel") return `${channel.private ? "🔒 " : "#"}${channel.name}`;
+  if (channel.kind === "channel") return `${channel.private ? "privado · " : "#"}${channel.name}`;
   const others = users.filter((user) => channel.memberIds.includes(user.id) && user.id !== meId);
   return others.map((user) => user.name).join(", ") || channel.name;
 }
@@ -125,7 +126,7 @@ export function ActivityPanel(props: {
       <div className="cards">
         {!items.length && (
           <div className="rail-empty">
-            <div className="rail-empty-icon" aria-hidden>🔔</div>
+            <div className="rail-empty-icon" aria-hidden><IconBell size={28} /></div>
             <strong>Sin actividad todavía</strong>
             <p>Aquí verás menciones a @{props.me.name}, respuestas a tus hilos y reacciones a tus mensajes.</p>
           </div>
@@ -283,7 +284,7 @@ export function FilesPanel(props: {
       <div className="cards files-grid">
         {!files.length && (
           <div className="rail-empty">
-            <div className="rail-empty-icon" aria-hidden>📎</div>
+            <div className="rail-empty-icon" aria-hidden><IconPaperclip size={28} /></div>
             <strong>No hay archivos en este filtro</strong>
             <p>Adjunta desde el compositor o usa «Elegir archivos» arriba para compartirlos en un canal.</p>
           </div>
@@ -368,7 +369,7 @@ export function LaterPanel(props: {
         <div className="cards">
           {!saved.length && (
             <div className="rail-empty">
-              <div className="rail-empty-icon" aria-hidden>☆</div>
+              <div className="rail-empty-icon" aria-hidden><IconStar size={28} /></div>
               <strong>No tienes mensajes guardados</strong>
               <p>En cualquier mensaje pulsa la estrella. Luego podrás abrirlos, quitarlos o crear un recordatorio desde aquí.</p>
             </div>
@@ -419,7 +420,7 @@ export function LaterPanel(props: {
           <div className="cards">
             {!upcoming.length && !due.length && (
               <div className="rail-empty">
-                <div className="rail-empty-icon" aria-hidden>⏱</div>
+                <div className="rail-empty-icon" aria-hidden><IconLater size={28} /></div>
                 <strong>Sin recordatorios activos</strong>
                 <p>Crea uno desde aquí, usa «Recordarme» en un mensaje o el comando <code>/remind 30m texto</code>.</p>
                 <button className="primary-btn rail-empty-cta" type="button" onClick={props.onCreateReminder}>Crear recordatorio</button>

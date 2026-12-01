@@ -1,10 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, User } from "../types";
 import { FilePreviewModal } from "./FilePreview";
+import {
+  IconAt,
+  IconBlock,
+  IconClose,
+  IconCode,
+  IconLink,
+  IconList,
+  IconMic,
+  IconPaperclip,
+  IconPlus,
+  IconQuote,
+  IconSend,
+  IconSlash,
+  IconSmile,
+} from "./icons";
+import { isAudioFile, VoicePlayer, VoiceRecorder } from "./VoiceMessage";
 
 export const EMOJIS = ["👍", "❤️", "😂", "🎉", "✅", "👀", "🔥", "🙏", "🚀", "💡", "😢", "👏", "💯", "✨", "😮", "🤔"];
 
 const SLASH_COMMANDS = [
+  { id: "vm", label: "/vm", hint: "Graba y envía un mensaje de voz", insert: "/vm", action: "voice" as const },
+  { id: "firmar", label: "/firmar", hint: "Abre el módulo de firma de documentos", insert: "/firmar" },
+  { id: "firmas", label: "/firmas", hint: "Lista solicitudes de firma pendientes", insert: "/firmas" },
   { id: "rename", label: "/rename", hint: "Cambia el nombre del canal o conversación", insert: "/rename " },
   { id: "topic", label: "/topic", hint: "Define el tema del canal", insert: "/topic " },
   { id: "desc", label: "/desc", hint: "Actualiza la descripción", insert: "/desc " },
@@ -36,7 +55,17 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
   const [mentionAt, setMentionAt] = useState<number | null>(null);
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+
+  const openVoice = () => {
+    setText("");
+    onDraft?.("");
+    setSlashOpen(false);
+    setEmojiOpen(false);
+    setMentionAt(null);
+    setVoiceOpen(true);
+  };
 
   useEffect(() => {
     if (draft != null && draft !== text && document.activeElement !== box.current) setText(draft);
@@ -107,13 +136,21 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
     requestAnimationFrame(() => box.current?.focus());
   };
 
-  const applySlash = (insert: string) => {
+  const applySlash = (insert: string, action?: "voice") => {
+    if (action === "voice" || insert.trim() === "/vm") {
+      openVoice();
+      return;
+    }
     update(insert);
     setSlashOpen(false);
     requestAnimationFrame(() => box.current?.focus());
   };
 
   const submit = () => {
+    if (/^\/vm\s*$/i.test(text.trim())) {
+      openVoice();
+      return;
+    }
     if (!text.trim() && files.length === 0) return;
     onSend(text, files);
     setText("");
@@ -122,6 +159,14 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
     setEmojiOpen(false);
     setMentionAt(null);
     setSlashOpen(false);
+  };
+
+  const sendVoice = (file: Attachment) => {
+    onSend("🎙 Mensaje de voz", [file]);
+    setVoiceOpen(false);
+    setText("");
+    onDraft?.("");
+    setFiles([]);
   };
 
   const addFiles = async (list: FileList | null) => {
@@ -145,14 +190,20 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
   return (
     <div className="composer-wrap">
       <div className="composer">
-        {slashItems.length > 0 && (
+        {voiceOpen && (
+          <VoiceRecorder
+            onCancel={() => setVoiceOpen(false)}
+            onSend={(file) => void sendVoice(file)}
+          />
+        )}
+        {slashItems.length > 0 && !voiceOpen && (
           <div className="mention-menu slash-menu" role="listbox">
             {slashItems.map((item, index) => (
               <button
                 key={item.id}
                 type="button"
                 className={index === slashIndex ? "active" : ""}
-                onClick={() => applySlash(item.insert)}
+                onClick={() => applySlash(item.insert, item.action)}
               >
                 <b>{item.label}</b>
                 <span>{item.hint}</span>
@@ -175,7 +226,7 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
             {files.map((file) => (
               <span key={file.id}>
                 {file.name}
-                <button type="button" className="icon-btn" onClick={() => setFiles((curr) => curr.filter((item) => item.id !== file.id))}>✕</button>
+                <button type="button" className="icon-btn" onClick={() => setFiles((curr) => curr.filter((item) => item.id !== file.id))} aria-label="Quitar"><IconClose size={14} /></button>
               </span>
             ))}
           </div>
@@ -184,12 +235,12 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
           <button type="button" className="icon-btn" title="Negrita (Ctrl+B)" onClick={() => wrap("**")}><b>B</b></button>
           <button type="button" className="icon-btn" title="Cursiva (Ctrl+I)" onClick={() => wrap("*")}><em>I</em></button>
           <button type="button" className="icon-btn" title="Tachado" onClick={() => wrap("~~")}><s>S</s></button>
-          <button type="button" className="icon-btn" title="Enlace" onClick={() => wrap("[", "](url)")}>🔗</button>
-          <button type="button" className="icon-btn" title="Lista" onClick={() => update(`${text}${text.endsWith("\n") || !text ? "" : "\n"}- `)}>•</button>
+          <button type="button" className="icon-btn" title="Enlace" onClick={() => wrap("[", "](url)")}><IconLink size={15} /></button>
+          <button type="button" className="icon-btn" title="Lista" onClick={() => update(`${text}${text.endsWith("\n") || !text ? "" : "\n"}- `)}><IconList size={15} /></button>
           <button type="button" className="icon-btn" title="Lista numerada" onClick={() => update(`${text}${text.endsWith("\n") || !text ? "" : "\n"}1. `)}>1.</button>
-          <button type="button" className="icon-btn" title="Cita" onClick={() => update(`${text}${text.endsWith("\n") || !text ? "" : "\n"}> `)}>❝</button>
-          <button type="button" className="icon-btn" title="Código" onClick={() => wrap("`")}>{"</>"}</button>
-          <button type="button" className="icon-btn" title="Bloque de código" onClick={() => wrap("```\n", "\n```")}>▤</button>
+          <button type="button" className="icon-btn" title="Cita" onClick={() => update(`${text}${text.endsWith("\n") || !text ? "" : "\n"}> `)}><IconQuote size={15} /></button>
+          <button type="button" className="icon-btn" title="Código" onClick={() => wrap("`")}><IconCode size={15} /></button>
+          <button type="button" className="icon-btn" title="Bloque de código" onClick={() => wrap("```\n", "\n```")}><IconBlock size={15} /></button>
         </div>
         <textarea
           ref={box}
@@ -211,7 +262,8 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
               }
               if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                 e.preventDefault();
-                applySlash(slashItems[slashIndex]?.insert || slashItems[0].insert);
+                const item = slashItems[slashIndex] || slashItems[0];
+                applySlash(item.insert, item.action);
                 return;
               }
             }
@@ -224,6 +276,7 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
               setMentionAt(null);
               setSlashOpen(false);
               setEmojiOpen(false);
+              setVoiceOpen(false);
             }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
               e.preventDefault();
@@ -247,15 +300,18 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
         />
         <div className="composer-bar composer-bar-bottom">
           <label className="icon-btn attach-plus" title="Adjuntar">
-            <svg viewBox="0 0 20 20" aria-hidden><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+            <IconPlus size={16} />
             <input type="file" hidden multiple onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
           </label>
-          <button type="button" className="icon-btn" title="Emoji" onClick={() => setEmojiOpen((v) => !v)}>☺</button>
-          <button type="button" className="icon-btn" title="Mención" onClick={() => update(`${text}@`)}>@</button>
-          <button type="button" className="icon-btn" title="Comandos" onClick={() => update("/")}>/</button>
+          <button type="button" className={voiceOpen ? "icon-btn voice-btn on" : "icon-btn voice-btn"} title="Mensaje de voz (/vm)" onClick={openVoice} aria-label="Mensaje de voz">
+            <IconMic size={16} />
+          </button>
+          <button type="button" className="icon-btn" title="Emoji" onClick={() => setEmojiOpen((v) => !v)}><IconSmile size={16} /></button>
+          <button type="button" className="icon-btn" title="Mención" onClick={() => update(`${text}@`)}><IconAt size={16} /></button>
+          <button type="button" className="icon-btn" title="Comandos" onClick={() => update("/")}><IconSlash size={16} /></button>
           <span className="spacer" />
           <button type="button" className={text.trim() || files.length ? "send-btn ready" : "send-btn"} onClick={submit} aria-label="Enviar" disabled={!text.trim() && files.length === 0}>
-            <svg viewBox="0 0 20 20" aria-hidden><path d="M3 10l14-6-6 14-1.5-6.5z" fill="currentColor" /></svg>
+            <IconSend size={16} />
           </button>
         </div>
         {emojiOpen && (
@@ -276,33 +332,38 @@ export function Attachments({ files }: { files: Attachment[] }) {
   return (
     <>
       <div className="attach">
-        {files.map((file) => file.mime.startsWith("image/") ? (
-          <button
-            key={file.id}
-            type="button"
-            className="attach-image-btn"
-            title="Doble clic para ampliar"
-            onDoubleClick={() => setPreview(file)}
-          >
-            <img src={file.dataUrl} alt={file.name} draggable={false} />
-          </button>
-        ) : (
-          <button
-            key={file.id}
-            type="button"
-            className="file-pill"
-            title="Doble clic para vista previa"
-            onDoubleClick={() => setPreview(file)}
-            onClick={(event) => {
-              // Un clic: no descarga automática; evita conflicto con el doble clic.
-              event.preventDefault();
-            }}
-          >
-            <span className="file-pill-icon" aria-hidden>📎</span>
-            <span className="file-pill-name">{file.name}</span>
-            <span className="file-pill-hint">Vista previa</span>
-          </button>
-        ))}
+        {files.map((file) => {
+          if (isAudioFile(file)) return <VoicePlayer key={file.id} file={file} />;
+          if (file.mime.startsWith("image/")) {
+            return (
+              <button
+                key={file.id}
+                type="button"
+                className="attach-image-btn"
+                title="Doble clic para ampliar"
+                onDoubleClick={() => setPreview(file)}
+              >
+                <img src={file.dataUrl} alt={file.name} draggable={false} />
+              </button>
+            );
+          }
+          return (
+            <button
+              key={file.id}
+              type="button"
+              className="file-pill"
+              title="Doble clic para vista previa"
+              onDoubleClick={() => setPreview(file)}
+              onClick={(event) => {
+                event.preventDefault();
+              }}
+            >
+              <span className="file-pill-icon" aria-hidden><IconPaperclip size={14} /></span>
+              <span className="file-pill-name">{file.name}</span>
+              <span className="file-pill-hint">Vista previa</span>
+            </button>
+          );
+        })}
       </div>
       <FilePreviewModal file={preview} onClose={() => setPreview(null)} />
     </>

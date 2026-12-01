@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { initials } from "../text";
 import type { NetEvent, RtcPayload, User } from "../types";
+import {
+  IconClose,
+  IconLeave,
+  IconMic,
+  IconMicOff,
+  IconScreen,
+  IconVideo,
+  IconVideoOff,
+} from "./icons";
 
 type Props = {
   me: User;
@@ -225,7 +234,7 @@ export function Huddle({ me, channelId, channelLabel, peers, send, onEvent, onLe
           <div className="huddle-status">{status} · {people} {people === 1 ? "persona" : "personas"}</div>
         </div>
         <button type="button" className="huddle-x" onClick={leave} aria-label="Cerrar reunión" title="Cerrar">
-          <svg viewBox="0 0 20 20" aria-hidden><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          <IconClose size={16} />
         </button>
       </header>
 
@@ -265,7 +274,7 @@ export function Huddle({ me, channelId, channelLabel, peers, send, onEvent, onLe
           title={mic ? "Silenciar micrófono" : "Activar micrófono"}
           onClick={() => { setMic((v) => { toggleTrack("audio", !v); return !v; }); }}
         >
-          {mic ? <IconMic /> : <IconMicOff />}
+          {mic ? <IconMic size={18} /> : <IconMicOff size={18} />}
           <span>{mic ? "Mic" : "Mute"}</span>
         </button>
         <button
@@ -274,7 +283,7 @@ export function Huddle({ me, channelId, channelLabel, peers, send, onEvent, onLe
           title={cam ? "Apagar cámara" : "Encender cámara"}
           onClick={() => { setCam((v) => { toggleTrack("video", !v); return !v; }); }}
         >
-          {cam ? <IconCam /> : <IconCamOff />}
+          {cam ? <IconVideo size={18} /> : <IconVideoOff size={18} />}
           <span>{cam ? "Cámara" : "Off"}</span>
         </button>
         <button
@@ -283,11 +292,11 @@ export function Huddle({ me, channelId, channelLabel, peers, send, onEvent, onLe
           title={sharing ? "Dejar de compartir" : "Compartir pantalla"}
           onClick={() => void share()}
         >
-          <IconScreen />
+          <IconScreen size={18} />
           <span>{sharing ? "Stop" : "Pantalla"}</span>
         </button>
         <button type="button" className="huddle-ctrl leave" title="Salir de la reunión" onClick={leave}>
-          <IconLeave />
+          <IconLeave size={18} />
           <span>Salir</span>
         </button>
       </div>
@@ -312,21 +321,3 @@ function RemoteTile({ user, stream }: { user: User; stream?: MediaStream }) {
   );
 }
 
-function IconMic() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M10 2.5a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 1 0 5 0V5A2.5 2.5 0 0 0 10 2.5z" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
-}
-function IconMicOff() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M4 4l12 12M8 8.2V5a2 2 0 0 1 3.7-1M12.5 9V9a2.5 2.5 0 0 1-1.2 2.1M4.5 9.5a5.5 5.5 0 0 0 8.2 4.7M15.5 12A5.5 5.5 0 0 0 15.5 9M10 15v2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
-}
-function IconCam() {
-  return <svg viewBox="0 0 20 20" aria-hidden><rect x="2.5" y="5.5" width="10.5" height="9" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M13.5 8.5 17.5 6v8l-4-2.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>;
-}
-function IconCamOff() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M3 3l14 14M5 6.5h6.5A1.5 1.5 0 0 1 13 8v4.5M4.5 9.5V13a1.5 1.5 0 0 0 1.5 1.5h5M13.5 9.2 17.5 7v6l-2.2-1.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}
-function IconScreen() {
-  return <svg viewBox="0 0 20 20" aria-hidden><rect x="2.5" y="3.5" width="15" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M7 16.5h6M10 13.5v3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
-}
-function IconLeave() {
-  return <svg viewBox="0 0 20 20" aria-hidden><path d="M7 4.5H4.5A1.5 1.5 0 0 0 3 6v8a1.5 1.5 0 0 0 1.5 1.5H7M11 10h6M14.5 7 17.5 10l-3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}

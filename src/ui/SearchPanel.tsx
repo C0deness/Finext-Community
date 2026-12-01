@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Channel, CommunityState, Message, User } from "../types";
 import { formatDay, formatTime } from "../text";
+import { IconClose } from "./icons";
 
 type Hit =
   | { kind: "message"; message: Message; score: number }
@@ -30,7 +31,7 @@ function parseQuery(raw: string) {
 
 function titleOf(channel: Channel, users: User[], meId: string) {
   if (channel.displayName?.trim()) return channel.displayName.trim();
-  if (channel.kind === "channel") return `${channel.private ? "🔒 " : "#"}${channel.name}`;
+  if (channel.kind === "channel") return `${channel.private ? "" : "#"}${channel.name}`;
   const others = users.filter((user) => channel.memberIds.includes(user.id) && user.id !== meId);
   return others.map((user) => user.name).join(", ") || channel.name;
 }
@@ -134,7 +135,7 @@ export function SearchPanel(props: {
             onChange={(event) => props.setQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") props.onClose(); }}
           />
-          <button className="icon-btn" type="button" onClick={props.onClose} aria-label="Cerrar">✕</button>
+          <button className="icon-btn" type="button" onClick={props.onClose} aria-label="Cerrar"><IconClose size={16} /></button>
         </div>
         <div className="search-tabs">
           {([["all", "Todo"], ["messages", "Mensajes"], ["channels", "Canales"], ["people", "Personas"]] as const).map(([id, label]) => (

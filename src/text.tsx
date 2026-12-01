@@ -4,7 +4,7 @@ import type { User } from "./types";
 const TOKEN =
   /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|https?:\/\/[^\s<>]+|@[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 .'-]{0,48}|#[a-z0-9-]+)/g;
 
-export function renderRich(text: string, users: User[], onChannel?: (name: string) => void): ReactNode[] {
+export function renderRich(text: string, users: User[], onChannel?: (name: string) => void, me?: User | null): ReactNode[] {
   const nodes: ReactNode[] = [];
   const lines = text.split("\n");
   let inCode = false;
@@ -37,7 +37,7 @@ export function renderRich(text: string, users: User[], onChannel?: (name: strin
     if (/^>\s?/.test(line)) {
       nodes.push(
         <blockquote key={`q-${lineIndex}`} className="rich-quote">
-          {inline(line.replace(/^>\s?/, ""), users, onChannel, `${lineIndex}`)}
+          {inline(line.replace(/^>\s?/, ""), users, onChannel, me, `${lineIndex}`)}
         </blockquote>,
       );
       return;
@@ -45,19 +45,68 @@ export function renderRich(text: string, users: User[], onChannel?: (name: strin
     if (/^(\s*[-•]\s+)/.test(line)) {
       nodes.push(
         <span key={`li-${lineIndex}`} className="rich-li">
-          {inline(line.replace(/^\s*[-•]\s+/, ""), users, onChannel, `${lineIndex}`)}
+          {inline(line.replace(/^\s*[-•]\s+/, ""), users, onChannel, me, `${lineIndex}`)}
         </span>,
       );
       return;
     }
-    nodes.push(...inline(line, users, onChannel, `${lineIndex}`));
+    nodes.push(...inline(line, users, onChannel, me, `${lineIndex}`));
   });
 
   if (inCode && codeBuf.length) flushCode("eof");
   return nodes;
 }
 
-function inline(line: string, users: User[], onChannel: ((name: string) => void) | undefined, keyPrefix: string) {
+function resolveMention(raw: string, users: User[]) {
+  const text = raw.replace(/[.,;:!?]+$/g, "");
+  const lower = text.toLowerCase();
+  const specials: { labels: string[]; display: string }[] = [
+    { labels: ["canal", "channel"], display: "canal" },
+    { labels: ["aquí", "aqui", "here"], display: "aquí" },
+  ];
+  for (const special of specials) {
+    const hit = special.labels.find((label) => lower === label || lower.startsWith(`${label} `));
+    if (hit) {
+      return {
+        kind: "special" as const,
+        label: special.display,
+        rest: text.slice(hit.length) + raw.slice(text.length),
+      };
+    }
+  }
+  const hit = [...users]
+    .sort((a, b) => b.name.length - a.name.length)
+    .find((user) => {
+      const name = user.name.toLowerCase();
+      if (lower === name) return true;
+      if (!lower.startsWith(name)) return false;
+      const next = text[user.name.length] || "";
+      return !next || /[\s.,;:!?]/.test(next);
+    });
+  if (hit) {
+    return {
+      kind: "user" as const,
+      label: hit.name,
+      user: hit,
+      rest: text.slice(hit.name.length) + raw.slice(text.length),
+    };
+  }
+  // Si el regex se comió texto de más, quédate con la primera palabra.
+  const first = text.split(/\s+/)[0] || text;
+  return {
+    kind: "unknown" as const,
+    label: first,
+    rest: text.slice(first.length) + raw.slice(text.length),
+  };
+}
+
+function inline(
+  line: string,
+  users: User[],
+  onChannel: ((name: string) => void) | undefined,
+  me: User | null | undefined,
+  keyPrefix: string,
+) {
   const nodes: ReactNode[] = [];
   let last = 0;
   let match: RegExpExecArray | null;
@@ -81,14 +130,24 @@ function inline(line: string, users: User[], onChannel: ((name: string) => void)
       );
       if (trail) nodes.push(trail);
     } else if (token.startsWith("@")) {
-      const name = token.slice(1).trim();
-      const special = ["canal", "aqui", "aquí", "here", "channel"].includes(name.toLowerCase());
-      const known = special || users.some((u) => u.name.toLowerCase() === name.toLowerCase());
+      const resolved = resolveMention(token.slice(1), users);
+      const isMe = Boolean(me && resolved.kind === "user" && resolved.user?.id === me.id);
+      const className = [
+        "mention",
+        `mention-${resolved.kind}`,
+        isMe ? "mention-me" : "",
+      ].filter(Boolean).join(" ");
       nodes.push(
-        <span key={key} className={known ? "mention" : undefined}>
-          @{name}
+        <span
+          key={key}
+          className={className}
+          title={resolved.kind === "special" ? "Aviso a todo el canal" : `Mención a ${resolved.label}`}
+        >
+          <span className="mention-at" aria-hidden>@</span>
+          <span className="mention-name">{resolved.label}</span>
         </span>,
       );
+      if (resolved.rest) nodes.push(resolved.rest);
     } else if (token.startsWith("#") && onChannel) {
       nodes.push(
         <button key={key} type="button" className="channel-link" onClick={() => onChannel(token.slice(1))}>

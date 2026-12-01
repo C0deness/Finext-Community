@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import type { EmbedName } from "../types";
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconHistory,
+  IconHome,
+  IconMore,
+  IconRefresh,
+  IconStar,
+  IconStarFilled,
+} from "./icons";
 
 const BOOKMARKS_KEY = "finext-browser-bookmarks-v1";
 
@@ -104,16 +114,16 @@ export function ChromeBrowser(props: Props) {
       <div className="chrome-bar" role="navigation" aria-label="Navegador">
         <div className="chrome-nav">
           <button type="button" className="chrome-btn" title="Atrás" disabled={!props.back} onClick={() => void window.finext?.embed.back(props.name)}>
-            <svg viewBox="0 0 20 20" aria-hidden><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <IconChevronLeft size={16} />
           </button>
           <button type="button" className="chrome-btn" title="Adelante" disabled={!props.forward} onClick={() => void window.finext?.embed.forward(props.name)}>
-            <svg viewBox="0 0 20 20" aria-hidden><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <IconChevronRight size={16} />
           </button>
           <button type="button" className="chrome-btn" title="Recargar" onClick={() => void window.finext?.embed.reload(props.name)}>
-            <svg viewBox="0 0 20 20" aria-hidden><path d="M4.5 10a5.5 5.5 0 1 0 1.4-3.7M4.5 4.5v3.2h3.2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <IconRefresh size={16} />
           </button>
           <button type="button" className="chrome-btn" title="Inicio" onClick={() => props.onNavigate(props.homeUrl)}>
-            <svg viewBox="0 0 20 20" aria-hidden><path d="M3.5 9.5 10 4l6.5 5.5V16a1 1 0 0 1-1 1h-3.5v-4.5H8V17H4.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+            <IconHome size={16} />
           </button>
         </div>
         <form
@@ -123,7 +133,7 @@ export function ChromeBrowser(props: Props) {
             go(draft);
           }}
         >
-          <svg viewBox="0 0 20 20" aria-hidden><path d="M10 17.2a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4z" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10 6.2v4.2l2.6 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+          <IconHistory size={14} />
           <input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -135,18 +145,10 @@ export function ChromeBrowser(props: Props) {
         </form>
         <div className="chrome-actions">
           <button type="button" className={starred ? "chrome-btn starred" : "chrome-btn"} title={starred ? "Quitar de favoritos" : "Guardar favorito"} onClick={toggleStar}>
-            <svg viewBox="0 0 20 20" aria-hidden>
-              <path
-                d="M10 2.8 12.1 7.4l5 .4-3.8 3.3 1.2 4.8L10 13.8 5.5 15.9l1.2-4.8L2.9 7.8l5-.4z"
-                fill={starred ? "currentColor" : "none"}
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinejoin="round"
-              />
-            </svg>
+            {starred ? <IconStarFilled size={16} /> : <IconStar size={16} />}
           </button>
           <div className="chrome-more-wrap">
-            <button type="button" className="chrome-btn" title="Más" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>⋯</button>
+            <button type="button" className="chrome-btn" title="Más" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><IconMore size={16} /></button>
             {menuOpen && (
               <div className="chrome-menu" onMouseDown={(event) => event.stopPropagation()}>
                 <button type="button" onClick={() => { props.onNavigate(props.homeUrl); setMenuOpen(false); }}>Ir al inicio</button>

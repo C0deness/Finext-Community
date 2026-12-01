@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Channel, CommunityState, Rail, User, WorkspaceAppId } from "../types";
 import { AppMark, GOOGLE_APPS } from "./GoogleWorkspace";
+import {
+  IconAt,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconCompose,
+  IconHash,
+  IconLock,
+  IconMore,
+  IconPlus,
+  IconSearch,
+  IconStar,
+} from "./icons";
 import { PARTNER_APPS, PartnerMark } from "./PartnerApps";
 import type { NotifyMode, SideSection } from "./ChannelMenu";
 
@@ -62,11 +75,7 @@ function Avatar({ user, small }: { user: User; small?: boolean }) {
 }
 
 export function Chevron({ open }: { open: boolean }) {
-  return (
-    <svg className={open ? "sn-chevron open" : "sn-chevron"} viewBox="0 0 20 20" aria-hidden>
-      <path d="M7.5 5.5 12 10l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <IconChevronRight size={14} className={open ? "sn-chevron open" : "sn-chevron"} />;
 }
 
 export function SideSectionHeader(props: {
@@ -121,21 +130,23 @@ export function ChannelRow(props: {
       onContextMenu={(event) => { event.preventDefault(); props.onMenu(channel.id, event.clientX, event.clientY); }}
     >
       {channel.kind === "channel" ? (
-        <span className={channel.private ? "sn-lock" : "sn-hash"} aria-hidden>{channel.private ? "🔒" : "#"}</span>
+        <span className={channel.private ? "sn-lock" : "sn-hash"} aria-hidden>
+          {channel.private ? <IconLock size={13} /> : <IconHash size={13} />}
+        </span>
       ) : other ? (
         <Avatar user={other} small />
       ) : (
-        <span className="sn-hash">@</span>
+        <span className="sn-hash"><IconAt size={13} /></span>
       )}
       <span className="label">{label}</span>
-      {channel.starredBy.includes(me.id) && <span className="star" title="Destacado">★</span>}
+      {channel.starredBy.includes(me.id) && <span className="star" title="Destacado"><IconStar size={11} /></span>}
       {count > 0 && !active && <span className="count">{count > 99 ? "99+" : count}</span>}
       <span
         className="sn-row-more"
         role="presentation"
         onClick={(event) => { event.stopPropagation(); props.onMenu(channel.id, event.clientX, event.clientY); }}
       >
-        ⋯
+        <IconMore size={14} />
       </span>
     </button>
   );
@@ -213,10 +224,10 @@ export function SideNavList(props: NavProps) {
               actions={
                 <>
                   <button className="sn-icon" type="button" title="Explorar canales" onClick={onBrowse}>
-                    <svg viewBox="0 0 20 20" aria-hidden><path d="M9 15a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm7 2-3.2-3.2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+                    <IconSearch size={14} />
                   </button>
                   <button className="sn-icon" type="button" title="Crear canal" onClick={onCreate}>
-                    <svg viewBox="0 0 20 20" aria-hidden><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+                    <IconPlus size={14} />
                   </button>
                 </>
               }
@@ -224,7 +235,7 @@ export function SideNavList(props: NavProps) {
             <SideCollapse open={!collapsedSections.__channels}>
               {channels.map(row)}
               <button className="sn-row sn-add" type="button" onClick={onBrowse}>
-                <span className="sn-hash">＋</span>
+                <span className="sn-hash"><IconPlus size={13} /></span>
                 <span className="label">Añadir canales</span>
               </button>
             </SideCollapse>
@@ -258,7 +269,7 @@ export function SideNavList(props: NavProps) {
                   </button>
                 )}
                 {(!q || "conectar aplicaciones".includes(q)) && (
-                  <button className="sn-row" type="button" onClick={onDirectory}><span className="sn-hash">＋</span><span className="label">Conectar aplicaciones</span></button>
+                  <button className="sn-row" type="button" onClick={onDirectory}><span className="sn-hash"><IconPlus size={13} /></span><span className="label">Conectar aplicaciones</span></button>
                 )}
               </SideCollapse>
             </div>
@@ -274,7 +285,7 @@ export function SideNavList(props: NavProps) {
               title="Mensajes directos"
               open={!collapsedSections.__dms}
               onToggle={() => onToggleSection("__dms")}
-              actions={<button className="sn-icon" type="button" title="Nuevo mensaje" onClick={onNewDm}><svg viewBox="0 0 20 20" aria-hidden><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></button>}
+              actions={<button className="sn-icon" type="button" title="Nuevo mensaje" onClick={onNewDm}><IconPlus size={14} /></button>}
             />
             <SideCollapse open={!collapsedSections.__dms}>
               {dms.filter(visible).map(row)}
@@ -376,13 +387,10 @@ export function SidebarChrome(props: {
       <div className="sn-workspace-bar">
         <button className="workspace" type="button" onClick={props.onToggleSpace}>
           <span className="name">{props.spaceName}</span>
-          <span className="caret" aria-hidden>▾</span>
+          <span className="caret" aria-hidden><IconChevronDown size={14} /></span>
         </button>
         <button className="sn-compose-btn" type="button" title="Nuevo mensaje" onClick={props.onCompose} aria-label="Nuevo mensaje">
-          <svg viewBox="0 0 20 20" aria-hidden>
-            <path d="M4 15.5 5.2 11l8.6-8.6a1.5 1.5 0 0 1 2.1 2.1L7.3 13.1 4 15.5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-            <path d="M12.2 4.2 15.8 7.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
+          <IconCompose size={16} />
         </button>
         <button
           className="sn-collapse-btn"
@@ -391,9 +399,7 @@ export function SidebarChrome(props: {
           aria-label="Ocultar barra lateral"
           onClick={props.onToggleCollapse}
         >
-          <svg viewBox="0 0 20 20" aria-hidden>
-            <path d="M7 4h9v12H7M4 4v12M13.5 7.5 10 10l3.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <IconChevronLeft size={16} />
         </button>
       </div>
       {props.filter.trim() ? (

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Channel, CommunityState, User } from "../types";
+import { IconClose, IconHash, IconLock } from "./icons";
 
 export function ChannelBrowser(props: {
   state: CommunityState;
@@ -32,7 +33,7 @@ export function ChannelBrowser(props: {
         <div className="search-head">
           <h2 style={{ margin: 0, flex: 1 }}>Explorar canales</h2>
           <button className="ghost-btn" type="button" onClick={props.onCreate}>Crear canal</button>
-          <button className="icon-btn" type="button" onClick={props.onClose}>✕</button>
+          <button className="icon-btn" type="button" onClick={props.onClose} aria-label="Cerrar"><IconClose size={16} /></button>
         </div>
         <input className="search-input" autoFocus placeholder="Buscar canales por nombre, tema o descripción" value={q} onChange={(event) => setQ(event.target.value)} />
         <label className="member" style={{ marginTop: 8 }}>
@@ -46,7 +47,7 @@ export function ChannelBrowser(props: {
             return (
               <div key={channel.id} className="browse-row">
                 <div>
-                  <b>{channel.private ? "🔒 " : "#"}{channel.name}</b>
+                  <b className="browse-title">{channel.private ? <IconLock size={14} /> : <IconHash size={14} />}<span>{channel.name}</span></b>
                   <p>{channel.topic || channel.description || "Sin descripción"}</p>
                   <div className="meta">{channel.memberIds.length} miembros · {channel.private ? "Privado" : "Público"}</div>
                 </div>

@@ -10,11 +10,49 @@ import { AppMark, GOOGLE_APPS, GoogleSurface, GoogleUnfurls, useGoogle } from ".
 import { OutlookSurface } from "./ui/OutlookWorkspace";
 import { isPartnerApp, PartnerSurface } from "./ui/PartnerApps";
 import { Huddle } from "./ui/Huddle";
-import { IconBell, IconDm, IconFiles, IconHome, IconLater, IconMore, IconSearch, IconVideo } from "./ui/icons";
+import {
+  IconAdmin,
+  IconAt,
+  IconBell,
+  IconCanvas,
+  IconCheck,
+  IconClip,
+  IconClose,
+  IconCompose,
+  IconDm,
+  IconExpandSidebar,
+  IconFiles,
+  IconHash,
+  IconHelp,
+  IconHome,
+  IconLabels,
+  IconLater,
+  IconList,
+  IconLock,
+  IconMore,
+  IconPaperclip,
+  IconPeople,
+  IconPlus,
+  IconPrefs,
+  IconReply,
+  IconSearch,
+  IconSidebar,
+  IconSign,
+  IconSmile,
+  IconStar,
+  IconStarFilled,
+  IconTasks,
+  IconTheme,
+  IconVault,
+  IconVideo,
+  IconWorkflow,
+} from "./ui/icons";
 import { PrefsPanel, type NotifyDefaults } from "./ui/PrefsPanel";
 import { CanvasesPanel, FlowDialog, TaskDetail, TaskModal, TasksBoard } from "./ui/Productivity";
 import { ActivityPanel, collectActivity, FilesPanel, LaterPanel, mentionsMe, type ActivityFilter, type FilesFilter, type LaterFilter } from "./ui/RailPanels";
 import { AdminPanel, ClipsPanel, ListsPanel, WorkflowsPanel } from "./ui/SlackProducts";
+import { VaultPanel } from "./ui/VaultPanel";
+import { SignPanel } from "./ui/SignPanel";
 import { SearchPanel } from "./ui/SearchPanel";
 import {
   loadSidebarCollapsed,
@@ -488,6 +526,12 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
       send({ type: "op", op: { type: "user.update", status: trimmed.slice(8) } });
       return;
     }
+    if (/^\/firma(?:r|s)?\b/i.test(trimmed) || /^\/sign(?:now)?\b/i.test(trimmed)) {
+      setMore("sign");
+      setRail("more");
+      note("Abriendo módulo de firmas");
+      return;
+    }
     const remind = trimmed.match(/^\/remind\s+(\d+)\s*(m|h)\s+(.+)/i);
     if (remind) {
       const amount = Number(remind[1]) * (remind[2].toLowerCase() === "h" ? 3600000 : 60000);
@@ -722,9 +766,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         </button>
         {sidebarCollapsed && (
           <RailButton label="Menú" active={false} onClick={toggleSidebar}>
-            <svg viewBox="0 0 20 20" aria-hidden>
-              <path d="M7 4h9v12H7M4 4v12M10.5 7.5 14 10l-3.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <IconExpandSidebar />
           </RailButton>
         )}
         <RailButton label="Inicio" active={rail === "home" && !googleView} onClick={() => { setRail("home"); setGoogleView(null); restoreAfterEmbed(); }}><IconHome /></RailButton>
@@ -735,7 +777,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         <div className="rail-spacer" />
         <RailButton label="Más" active={rail === "more" || moreOpen} onClick={() => setMoreOpen((v) => !v)}><IconMore /></RailButton>
         <div className="rail-create" ref={createRoot}>
-          <button className={createMenu ? "rail-plus open" : "rail-plus"} type="button" title="Crear" aria-expanded={createMenu} onClick={() => { setCreateMenu((open) => !open); setMoreOpen(false); }}>{createMenu ? "×" : "+"}</button>
+          <button className={createMenu ? "rail-plus open" : "rail-plus"} type="button" title="Crear" aria-expanded={createMenu} onClick={() => { setCreateMenu((open) => !open); setMoreOpen(false); }}>{createMenu ? <IconClose size={18} /> : <IconPlus size={18} />}</button>
           {createMenu && (
             <CreateMenu
               onMessage={() => { setCreateMenu(false); setGoogleView(null); setDmOpen(true); }}
@@ -760,20 +802,31 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         </button>
         {moreOpen && (
           <div className="more-pop">
-            <button type="button" onClick={() => savePrefs({ ...prefs, labels: true })}><b>Iconos y texto</b>{prefs.labels && <span>✓</span>}</button>
-            <button type="button" onClick={() => savePrefs({ ...prefs, labels: false })}><b>Solo iconos</b>{!prefs.labels && <span>✓</span>}</button>
-            <button type="button" onClick={() => { toggleSidebar(); setMoreOpen(false); }}><b>{sidebarCollapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}</b><span>Ctrl+⇧D</span></button>
-            {([["tasks", "Tareas"], ["lists", "Listas"], ["canvas", "Lienzos"], ["workflows", "Flujos"], ["clips", "Clips"], ["people", "Personas"], ["admin", "Admin"], ["prefs", "Preferencias"]] as const).map(([id, label]) => (
-              <button key={id} type="button" onClick={() => { setMore(id); setRail("more"); setMoreOpen(false); }}><b>{label}</b></button>
+            <button type="button" onClick={() => savePrefs({ ...prefs, labels: true })}><IconLabels size={16} /><b>Iconos y texto</b>{prefs.labels && <IconCheck size={14} />}</button>
+            <button type="button" onClick={() => savePrefs({ ...prefs, labels: false })}><IconMore size={16} /><b>Solo iconos</b>{!prefs.labels && <IconCheck size={14} />}</button>
+            <button type="button" onClick={() => { toggleSidebar(); setMoreOpen(false); }}><IconSidebar size={16} /><b>{sidebarCollapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}</b><span>Ctrl+⇧D</span></button>
+            {([
+              ["tasks", "Tareas", <IconTasks size={16} key="t" />],
+              ["lists", "Listas", <IconList size={16} key="l" />],
+              ["canvas", "Lienzos", <IconCanvas size={16} key="c" />],
+              ["workflows", "Flujos", <IconWorkflow size={16} key="w" />],
+              ["clips", "Clips", <IconClip size={16} key="cl" />],
+              ["vault", "Gestor de Contraseñas", <IconVault size={16} key="v" />],
+              ["sign", "Firmas", <IconSign size={16} key="s" />],
+              ["people", "Personas", <IconPeople size={16} key="p" />],
+              ["admin", "Admin", <IconAdmin size={16} key="a" />],
+              ["prefs", "Preferencias", <IconPrefs size={16} key="pr" />],
+            ] as const).map(([id, label, icon]) => (
+              <button key={id} type="button" onClick={() => { setMore(id); setRail("more"); setMoreOpen(false); }}>{icon}<b>{label}</b></button>
             ))}
-            <button type="button" onClick={() => { setHelpOpen(true); setMoreOpen(false); }}><b>Atajos</b><span>Ctrl+/</span></button>
+            <button type="button" onClick={() => { setHelpOpen(true); setMoreOpen(false); }}><IconHelp size={16} /><b>Atajos</b><span>Ctrl+/</span></button>
             <button type="button" onClick={() => {
               document.documentElement.classList.toggle("dark");
               const on = document.documentElement.classList.contains("dark");
               localStorage.setItem("finext-community-theme", on ? "dark" : "light");
               setDark(on);
               setMoreOpen(false);
-            }}><b>{dark ? "Tema claro" : "Tema oscuro"}</b></button>
+            }}><IconTheme size={16} /><b>{dark ? "Tema claro" : "Tema oscuro"}</b></button>
           </div>
         )}
       </nav>
@@ -851,7 +904,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onChange={setLaterFilter}
           />
         )}
-        {rail === "more" && <StaticList title={{ tasks: "Tareas", lists: "Listas", canvas: "Lienzos", workflows: "Flujos", clips: "Clips", people: "Personas", admin: "Admin", prefs: "Preferencias" }[more] || "Más"} items={["Todo el espacio"]} />}
+        {rail === "more" && <StaticList title={{ tasks: "Tareas", lists: "Listas", canvas: "Lienzos", workflows: "Flujos", clips: "Clips", vault: "Gestor de Contraseñas", sign: "Firmas", people: "Personas", admin: "Admin", prefs: "Preferencias" }[more] || "Más"} items={["Todo el espacio"]} />}
       </SidebarChrome>
 
       <main className="main">
@@ -998,6 +1051,52 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           />
         )}
         {rail === "more" && more === "people" && <People state={state} me={me} onChat={(id) => startChat([id])} />}
+        {rail === "more" && more === "vault" && (
+          <VaultPanel
+            state={state}
+            me={me}
+            onSetup={(payload) => {
+              send({ type: "op", op: { type: "vault.setup", ...payload } });
+              note("Bóveda creada");
+            }}
+            onSetAccess={(userIds) => {
+              send({ type: "op", op: { type: "vault.setAccess", accessUserIds: userIds } });
+              note("Acceso a bóveda actualizado");
+            }}
+            onUpsert={(entry) => send({ type: "op", op: { type: "vault.upsert", entry } })}
+            onDelete={(id) => {
+              send({ type: "op", op: { type: "vault.delete", id } });
+              note("Credencial eliminada");
+            }}
+            onToast={note}
+          />
+        )}
+        {rail === "more" && more === "sign" && (
+          <SignPanel
+            state={state}
+            me={me}
+            channelId={channel?.id || null}
+            onCreate={(payload) => send({ type: "op", op: { type: "sign.create", ...payload } })}
+            onSign={(id, signerId, signatureDataUrl) => {
+              send({ type: "op", op: { type: "sign.sign", id, signerId, signatureDataUrl } });
+              window.finext?.notify("Firmas", "Has firmado el documento");
+            }}
+            onDecline={(id, signerId) => {
+              send({ type: "op", op: { type: "sign.decline", id, signerId } });
+              note("Firma rechazada");
+            }}
+            onCancel={(id) => {
+              send({ type: "op", op: { type: "sign.cancel", id } });
+              note("Solicitud cancelada");
+            }}
+            onDelete={(id) => {
+              send({ type: "op", op: { type: "sign.delete", id } });
+              note("Documento eliminado");
+            }}
+            onToast={note}
+            onOpenChannel={openChannel}
+          />
+        )}
         {rail === "more" && more === "admin" && (
           <AdminPanel
             state={state}
@@ -1076,6 +1175,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
       {showChat && threadId && channel && (
         <Thread
           state={state}
+          me={me}
           parentId={threadId}
           draft={drafts[`thread:${threadId}`] || ""}
           onDraft={(value) => saveDraft(`thread:${threadId}`, value)}
@@ -1262,7 +1362,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
 
 function titleOf(channel: Channel, users: User[], meId: string) {
   if (channel.displayName?.trim()) return channel.displayName.trim();
-  if (channel.kind === "channel") return `${channel.private ? "🔒 " : "#"}${channel.name}`;
+  if (channel.kind === "channel") return `${channel.private ? "" : "#"}${channel.name}`;
   const others = users.filter((user) => channel.memberIds.includes(user.id) && user.id !== meId);
   return others.map((user) => user.name).join(", ") || channel.name;
 }
@@ -1369,11 +1469,7 @@ function PersonCard(props: { user: User; onClose: () => void; onMessage: () => v
 }
 
 function CreateGlyph({ tone, children }: { tone: string; children: ReactNode }) {
-  return (
-    <span className={`mark ${tone}`}>
-      <svg viewBox="0 0 24 24" aria-hidden>{children}</svg>
-    </span>
-  );
+  return <span className={`mark ${tone}`}>{children}</span>;
 }
 
 function CreateMenu({ onMessage, onChannel, onHuddle, onCanvas, onList, onFlow, onInvite }: { onMessage: () => void; onChannel: () => void; onHuddle: () => void; onCanvas: () => void; onList: () => void; onFlow: () => void; onInvite: () => void }) {
@@ -1381,33 +1477,33 @@ function CreateMenu({ onMessage, onChannel, onHuddle, onCanvas, onList, onFlow, 
     <div className="create-menu" onMouseDown={(event) => event.stopPropagation()}>
       <h2>Crear</h2>
       <button type="button" onClick={onMessage}>
-        <CreateGlyph tone="msg"><path d="M14.06 5.44a1.5 1.5 0 0 1 2.12 0l2.38 2.38a1.5 1.5 0 0 1 0 2.12L10.5 18l-4 1 1-4 6.56-9.56z" /><path d="M12.5 7.5 16.5 11.5" /></CreateGlyph>
+        <CreateGlyph tone="msg"><IconCompose size={18} /></CreateGlyph>
         <span><strong>Mensaje</strong><em>Inicia una conversación en un mensaje directo o grupo</em></span>
         <kbd>Ctrl+N</kbd>
       </button>
       <button type="button" onClick={onChannel}>
-        <CreateGlyph tone="ch"><path d="M9 4 7 20M17 4l-2 16M5 9h15M4 15h15" /></CreateGlyph>
+        <CreateGlyph tone="ch"><IconHash size={18} /></CreateGlyph>
         <span><strong>Canal</strong><em>Inicia una conversación grupal sobre un tema</em></span>
       </button>
       <button type="button" onClick={onHuddle}>
-        <CreateGlyph tone="huddle"><path d="M4 13a4 4 0 0 1 4-4h0a4 4 0 0 1 4 4v2a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-2z" /><path d="M12 13a4 4 0 0 1 4-4h0a4 4 0 0 1 4 4" /><path d="M20 13v2a2 2 0 0 1-2 2h-2" /></CreateGlyph>
+        <CreateGlyph tone="huddle"><IconVideo size={18} /></CreateGlyph>
         <span><strong>Junta</strong><em>Inicia un chat de audio o vídeo</em></span>
       </button>
       <button type="button" onClick={onCanvas}>
-        <CreateGlyph tone="canvas"><path d="M6 4h9l5 5v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><path d="M15 4v6h6M8 14h8M8 18h5" /></CreateGlyph>
+        <CreateGlyph tone="canvas"><IconCanvas size={18} /></CreateGlyph>
         <span><strong>Canvas</strong><em>Crea y comparte contenido</em></span>
       </button>
       <button type="button" onClick={onList}>
-        <CreateGlyph tone="list"><path d="M9 7h11M9 12h11M9 17h11" /><path d="M5 7h.01M5 12h.01M5 17h.01" /></CreateGlyph>
+        <CreateGlyph tone="list"><IconList size={18} /></CreateGlyph>
         <span><strong>Lista</strong><em>Gestiona y supervisa los proyectos</em></span>
       </button>
       <button type="button" onClick={onFlow}>
-        <CreateGlyph tone="flow"><path d="M8 6.5v11l9-5.5-9-5.5z" fill="currentColor" stroke="none" /></CreateGlyph>
+        <CreateGlyph tone="flow"><IconWorkflow size={18} /></CreateGlyph>
         <span><strong>Flujo de trabajo</strong><em>Automatiza las tareas diarias</em></span>
       </button>
       <div className="rule" />
       <button type="button" onClick={onInvite}>
-        <CreateGlyph tone="invite"><path d="M12 12a3.2 3.2 0 1 0-3.2-3.2A3.2 3.2 0 0 0 12 12z" /><path d="M6 19.2a6 6 0 0 1 12 0" /></CreateGlyph>
+        <CreateGlyph tone="invite"><IconPeople size={18} /></CreateGlyph>
         <span><strong>Invitar personas</strong></span>
       </button>
     </div>
@@ -1473,18 +1569,18 @@ function Conversation(props: {
       <header className="channel-head">
         <div className="channel-head-top">
           <button className="header-name" type="button" onClick={(event) => props.onHeaderMenu(event.clientX, event.clientY)}>
-            {channel.kind === "channel" ? <span className="header-hash">{channel.private ? "🔒" : "#"}</span> : null}
+            {channel.kind === "channel" ? <span className="header-hash">{channel.private ? <IconLock size={16} /> : <IconHash size={16} />}</span> : null}
             {channel.kind === "channel" ? channel.name : titleOf(channel, state.users, me.id)}
             <span className="caret">▾</span>
           </button>
           <div className="header-actions">
-            <button className="icon-btn" type="button" title="Destacar" onClick={props.onStar}>{starred ? "★" : "☆"}</button>
+            <button className="icon-btn" type="button" title="Destacar" onClick={props.onStar}>{starred ? <IconStarFilled size={16} /> : <IconStar size={16} />}</button>
             <button className="members-pill" type="button" title="Miembros" onClick={props.onDetails}>{members.length}</button>
             <button className="huddle-btn" type="button" onClick={props.onHuddle}><IconVideo /> Reunión</button>
             <button className="meet-btn" type="button" onClick={props.onMeet}>Meet</button>
             <button className="icon-btn" type="button" title="Buscar" onClick={props.onSearch}><IconSearch /></button>
-            <button className="icon-btn" type="button" title="Más acciones" onClick={(event) => props.onHeaderMenu(event.clientX, event.clientY)}>⋯</button>
-            {props.onCloseSplit && <button className="icon-btn" type="button" title="Cerrar vista dividida" onClick={props.onCloseSplit}>×</button>}
+            <button className="icon-btn" type="button" title="Más acciones" onClick={(event) => props.onHeaderMenu(event.clientX, event.clientY)}><IconMore size={16} /></button>
+            {props.onCloseSplit && <button className="icon-btn" type="button" title="Cerrar vista dividida" onClick={props.onCloseSplit}><IconClose size={16} /></button>}
           </div>
         </div>
         <div className="channel-tabs">
@@ -1515,7 +1611,7 @@ function Conversation(props: {
                 title="Doble clic para vista previa"
                 onDoubleClick={() => setPreviewFile(file)}
               >
-                <span className="pinned-file-icon" aria-hidden>📎</span>
+                <span className="pinned-file-icon" aria-hidden><IconPaperclip size={14} /></span>
                 <span className="pinned-file-name">{file.name}</span>
                 <span className="pinned-file-action">Vista previa</span>
               </button>
@@ -1532,7 +1628,7 @@ function Conversation(props: {
       <div className="messages" ref={listRef}>
         {messages.length === 0 && (
           <div className="channel-welcome">
-            <div className="channel-welcome-icon">{channel.kind === "channel" ? "#" : "@"}</div>
+            <div className="channel-welcome-icon">{channel.kind === "channel" ? <IconHash size={28} /> : <IconAt size={28} />}</div>
             <h2>Todo el mundo forma parte de {titleOf(channel, state.users, me.id)}</h2>
             <p>{channel.description || channel.topic || "Este es el inicio de la conversación. Escribe el primer mensaje o invita al equipo."}</p>
             <div className="welcome-cards">
@@ -1627,7 +1723,7 @@ function MessageRow(props: {
           </form>
         ) : (
           <div className={message.deleted ? "body deleted" : "body"}>
-            {message.deleted ? "Este mensaje fue eliminado." : renderRich(message.text, props.users, props.onOpenChannel)}
+            {message.deleted ? "Este mensaje fue eliminado." : renderRich(message.text, props.users, props.onOpenChannel, props.me)}
             {message.editedAt && !message.deleted && <span className="edited">(editado)</span>}
           </div>
         )}
@@ -1644,10 +1740,10 @@ function MessageRow(props: {
       </div>
       {!message.deleted && (
         <div className="hover-actions">
-          <button type="button" title="Reaccionar" onClick={() => setReactOpen((v) => !v)}>☺</button>
-          <button type="button" title="Comentar en hilo" onClick={props.onThread}>💬</button>
-          <button type="button" title="Guardar para más tarde" onClick={() => props.onSave(message.id)}>{props.saved ? "★" : "☆"}</button>
-          <button type="button" title="Más acciones" onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); setMoreOpen((open) => !open); setReactOpen(false); }}>⋯</button>
+          <button type="button" title="Reaccionar" onClick={() => setReactOpen((v) => !v)}><IconSmile size={15} /></button>
+          <button type="button" title="Comentar en hilo" onClick={props.onThread}><IconReply size={15} /></button>
+          <button type="button" title="Guardar para más tarde" onClick={() => props.onSave(message.id)}>{props.saved ? <IconStarFilled size={15} /> : <IconStar size={15} />}</button>
+          <button type="button" title="Más acciones" onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); setMoreOpen((open) => !open); setReactOpen(false); }}><IconMore size={15} /></button>
           {reactOpen && <span className="emoji-pop" style={{ position: "absolute", top: 28, right: 0 }}>{EMOJIS.slice(0, 8).map((emoji) => <button key={emoji} type="button" onClick={() => { props.onReact(message.id, emoji); setReactOpen(false); }}>{emoji}</button>)}</span>}
           {moreOpen && (
             <div className="ctx msg-menu" onMouseDown={(event) => event.stopPropagation()}>
@@ -1667,21 +1763,21 @@ function MessageRow(props: {
   );
 }
 
-function Thread(props: { state: CommunityState; parentId: string; draft: string; onDraft: (value: string) => void; onClose: () => void; onSend: (text: string, attachments: Attachment[]) => void; onReact: (id: string, emoji: string) => void }) {
+function Thread(props: { state: CommunityState; me: User; parentId: string; draft: string; onDraft: (value: string) => void; onClose: () => void; onSend: (text: string, attachments: Attachment[]) => void; onReact: (id: string, emoji: string) => void }) {
   const parent = props.state.messages.find((message) => message.id === props.parentId);
   if (!parent) return null;
   const replies = props.state.messages.filter((message) => message.parentId === props.parentId && !message.deleted);
   const author = props.state.users.find((user) => user.id === parent.userId);
   return (
     <aside className="thread">
-      <header className="header"><h1>Hilo</h1><button className="icon-btn" type="button" onClick={props.onClose} aria-label="Cerrar hilo">✕</button></header>
+      <header className="header"><h1>Hilo</h1><button className="icon-btn" type="button" onClick={props.onClose} aria-label="Cerrar hilo"><IconClose size={16} /></button></header>
       <div className="subhead">{replies.length} {replies.length === 1 ? "respuesta" : "respuestas"}</div>
       <div className="thread-list">
         <article className="msg">
           {author && <Avatar user={author} />}
           <div>
             <div className="who"><strong>{author?.name}</strong><span className="time">{formatTime(parent.createdAt)}</span></div>
-            <div className="body">{parent.deleted ? "Este mensaje fue eliminado." : renderRich(parent.text, props.state.users)}</div>
+            <div className="body">{parent.deleted ? "Este mensaje fue eliminado." : renderRich(parent.text, props.state.users, undefined, props.me)}</div>
             {!parent.deleted && <Attachments files={parent.attachments} />}
           </div>
         </article>
@@ -1692,7 +1788,7 @@ function Thread(props: { state: CommunityState; parentId: string; draft: string;
               {user && <Avatar user={user} />}
               <div>
                 <div className="who"><strong>{user?.name}</strong><span className="time">{formatTime(message.createdAt)}</span></div>
-                <div className="body">{renderRich(message.text, props.state.users)}</div>
+                <div className="body">{renderRich(message.text, props.state.users, undefined, props.me)}</div>
                 {!message.deleted && <Attachments files={message.attachments} />}
                 <div className="reactions">
                   {message.reactions.map((reaction) => (
@@ -1735,7 +1831,7 @@ function Details(props: {
   const people = props.state.users.filter((user) => user.role !== "system");
   return (
     <aside className="details">
-      <header className="header"><h1>Detalles</h1><button className="icon-btn" type="button" onClick={props.onClose}>✕</button></header>
+      <header className="header"><h1>Detalles</h1><button className="icon-btn" type="button" onClick={props.onClose} aria-label="Cerrar"><IconClose size={16} /></button></header>
       <div className="sidebar-scroll">
         <div className="block">
           <h3>Nombre</h3>
@@ -1783,7 +1879,7 @@ function Details(props: {
               <span>{user.name}{leadId === user.id ? " · responsable" : ""}</span>
               <span className="time">{user.presence === "online" ? "en línea" : user.title}</span>
               {canManageMembers && user.id !== props.me.id && (
-                <button className="icon-btn" type="button" title="Quitar" onClick={() => props.onRemoveMember(user.id)}>✕</button>
+                <button className="icon-btn" type="button" title="Quitar" onClick={() => props.onRemoveMember(user.id)}><IconClose size={14} /></button>
               )}
             </div>
           ))}
@@ -1811,7 +1907,7 @@ function Details(props: {
         <div className="block">
           <h3>Marcadores</h3>
           {props.channel.bookmarks.map((bookmark) => (
-            <div key={bookmark.id} className="member"><a href={bookmark.href} target="_blank" rel="noreferrer">{bookmark.title}</a><button className="icon-btn" type="button" onClick={() => props.onRemoveBookmark(bookmark.id)}>✕</button></div>
+            <div key={bookmark.id} className="member"><a href={bookmark.href} target="_blank" rel="noreferrer">{bookmark.title}</a><button className="icon-btn" type="button" onClick={() => props.onRemoveBookmark(bookmark.id)} aria-label="Quitar"><IconClose size={14} /></button></div>
           ))}
           <form onSubmit={(e) => { e.preventDefault(); props.onBookmark(title, href); setTitle(""); }}>
             <label className="field">Título<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -1855,7 +1951,7 @@ function Preferences({ prefs, onChange }: { prefs: Prefs; onChange: (prefs: Pref
       <label className="member"><input type="checkbox" checked={prefs.compact} onChange={(e) => onChange({ ...prefs, compact: e.target.checked })} /> Densidad compacta</label>
       <label className="member"><input type="checkbox" checked={prefs.notify} onChange={(e) => onChange({ ...prefs, notify: e.target.checked })} /> Notificaciones de escritorio</label>
       <label className="member"><input type="checkbox" checked={prefs.labels} onChange={(e) => onChange({ ...prefs, labels: e.target.checked })} /> Iconos con texto en la barra</label>
-      <p className="lead">Comandos: /rename, /topic, /desc, /status, /me, /shrug, /remind 30m texto, /invitar Nombre.</p>
+      <p className="lead">Comandos: /vm, /firmar, /firmas, /rename, /topic, /desc, /status, /me, /shrug, /remind 30m texto, /invitar Nombre.</p>
     </section>
   );
 }
@@ -1993,7 +2089,7 @@ function Help({ onClose }: { onClose: () => void }) {
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Atajos y comandos</h2>
         <p>Ctrl+K buscar · Ctrl+Mayús+D barra lateral · Ctrl+/ esta ayuda · Esc cierra paneles · Enter envía · Mayús+Enter salto de línea.</p>
-        <p>/rename nombre · /topic texto · /desc texto · /status texto · /me texto · /shrug · /remind 30m texto · /invitar Nombre</p>
+        <p>/vm · mensaje de voz · /firmar · /firmas · /rename nombre · /topic texto · /desc texto · /status texto · /me texto · /shrug · /remind 30m texto · /invitar Nombre</p>
         <p>/gdoc título · /gsheet título · /gmeet título · /gevento título · /gtarea título</p>
         <div className="modal-actions"><button className="primary-btn" type="button" onClick={onClose}>Cerrar</button></div>
       </div>

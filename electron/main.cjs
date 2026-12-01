@@ -65,13 +65,40 @@ function createWindow(channelId) {
   });
 }
 
+const MEDIA_PERMISSIONS = new Set([
+  "media",
+  "microphone",
+  "camera",
+  "display-capture",
+  "notifications",
+  "fullscreen",
+  "pointerLock",
+  "clipboard-sanitized-write",
+  "clipboard-read",
+  "geolocation",
+  "mediaKeySystem",
+]);
+
+function allowAppMedia(sess) {
+  // App de escritorio de confianza: permitir media (mic/cámara) sin bloqueos de Chromium.
+  sess.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(true);
+  });
+  sess.setPermissionCheckHandler((_contents, permission) => true);
+  if (typeof sess.setDevicePermissionHandler === "function") {
+    sess.setDevicePermissionHandler((details) => (
+      details.deviceType === "microphone"
+      || details.deviceType === "camera"
+      || details.deviceType === "speaker"
+      || MEDIA_PERMISSIONS.has(String(details.deviceType || ""))
+    ));
+  }
+}
+
 function prepareEmbeddedSession(partition) {
   const embedded = session.fromPartition(partition);
   embedded.setUserAgent(CHROME_UA);
-  const allow = new Set(["media", "display-capture", "notifications", "fullscreen", "pointerLock", "clipboard-sanitized-write", "clipboard-read", "geolocation"]);
-  embedded.setPermissionRequestHandler((_contents, permission, callback) => {
-    callback(allow.has(permission));
-  });
+  allowAppMedia(embedded);
   embedded.webRequest.onBeforeSendHeaders({ urls: ["*://*/*"] }, (details, callback) => {
     details.requestHeaders["User-Agent"] = CHROME_UA;
     for (const key of Object.keys(details.requestHeaders)) {
@@ -257,6 +284,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("google:call", (_event, payload) => google.call(payload?.profileId, payload?.action, payload || {}));
 
+  allowAppMedia(session.defaultSession);
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
     desktopCapturer.getSources({ types: ["screen"] }).then((sources) => {
       callback({ video: sources[0] });
