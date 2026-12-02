@@ -1,0 +1,8 @@
+version: 1.14.8
+files:
+  - url: Finext-Community-Setup-1.14.8.exe
+    sha512: xMVP6ZHXyrokmOrEIuU1qoTfLMJLsQS53sESgRaoqm5eg3VzTZzS2ROV4eESiNcaDD+t/Ucj5KaReVL109Qv6Q==
+    size: 94188566
+path: Finext-Community-Setup-1.14.8.exe
+sha512: xMVP6ZHXyrokmOrEIuU1qoTfLMJLsQS53sESgRaoqm5eg3VzTZzS2ROV4eESiNcaDD+t/Ucj5KaReVL109Qv6Q==
+releaseDate: '2026-12-02T13:39:46.479Z'

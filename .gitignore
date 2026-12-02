@@ -1,7 +1,7 @@
 node_modules/
 dist/
-release/
-release-*/
+# Solo se versiona el instalador (.exe); win-unpacked pesa cientos de MB.
+**/win-unpacked/
 .DS_Store
 Thumbs.db
 *.log
