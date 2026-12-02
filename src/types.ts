@@ -396,7 +396,7 @@ export type GoogleStatus = {
   error?: string;
 };
 
-export type GoogleAppId = "calendar" | "drive" | "docs" | "sheets" | "meet" | "tasks";
+export type GoogleAppId = "gmail" | "calendar" | "drive" | "docs" | "sheets" | "meet" | "tasks";
 export type EmbedName = "google" | "outlook" | "finext" | "tucoxe" | "trello" | "drawio";
 export type WorkspaceAppId = GoogleAppId | "outlook" | "finext" | "tucoxe" | "trello" | "drawio";
 

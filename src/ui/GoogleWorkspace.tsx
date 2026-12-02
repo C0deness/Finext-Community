@@ -4,6 +4,7 @@ import { ChromeBrowser } from "./ChromeBrowser";
 import { PARTNER_APPS, type PartnerAppId } from "./PartnerApps";
 
 export const GOOGLE_APPS: { id: GoogleAppId; name: string; icon: string; blurb: string }[] = [
+  { id: "gmail", name: "Gmail", icon: "./brand/google/gmail.png", blurb: "El correo de Google: bandeja, etiquetas, búsqueda y envío de mensajes." },
   { id: "calendar", name: "Google Calendar", icon: "./brand/google/calendar.png", blurb: "La agenda de Google: eventos, invitaciones, salas y recordatorios." },
   { id: "drive", name: "Google Drive", icon: "./brand/google/drive.png", blurb: "Carpetas, archivos, búsqueda y compartidos, con la interfaz de Drive." },
   { id: "docs", name: "Documentos", icon: "./brand/google/docs.png", blurb: "El editor de Documentos de Google, para escribir y revisar con el equipo." },
@@ -16,6 +17,7 @@ type EventItem = { id: string; title: string; start: string };
 type Card = { kind: string; title: string; subtitle: string; url: string };
 
 const GOOGLE_HOME: Record<GoogleAppId, string> = {
+  gmail: "https://mail.google.com/mail/u/0/#inbox",
   calendar: "https://calendar.google.com/calendar/u/0/r",
   drive: "https://drive.google.com/drive/u/0/my-drive",
   docs: "https://docs.google.com/document/u/0/?usp=docs_home",
@@ -37,6 +39,8 @@ function urlBelongsToApp(id: GoogleAppId, url: string): boolean {
   const path = parsed.pathname.toLowerCase();
   if (host === "accounts.google.com") return false;
   switch (id) {
+    case "gmail":
+      return host === "mail.google.com" || host === "gmail.google.com";
     case "calendar":
       return host === "calendar.google.com";
     case "drive":
@@ -449,7 +453,7 @@ function GoogleFrame({
 const unfurlCache = new Map<string, Card | "none">();
 
 export function GoogleUnfurls({ text, profileId }: { text: string; profileId: string }) {
-  const urls = [...text.matchAll(/https?:\/\/(?:docs|drive|meet|calendar)\.google\.com\/[^\s)]+/g)].map((match) => match[0]).slice(0, 2);
+  const urls = [...text.matchAll(/https?:\/\/(?:mail|docs|drive|meet|calendar)\.google\.com\/[^\s)]+/g)].map((match) => match[0]).slice(0, 2);
   if (!urls.length) return null;
   return <>{urls.map((url) => <Unfurl key={url} url={url} profileId={profileId} />)}</>;
 }
