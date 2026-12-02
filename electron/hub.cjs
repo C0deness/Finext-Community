@@ -5,6 +5,20 @@ const { WebSocketServer } = require("ws");
 const { fetchFinextStaff } = require("./finext-users.cjs");
 const { ensureBot, ensureOnboarding } = require("./onboarding.cjs");
 const { ensureOrgStructure } = require("./org-structure.cjs");
+const {
+  ensureAttendanceBot,
+  ensureAttendanceChannel,
+  clockIn,
+  clockOut,
+} = require("./attendance.cjs");
+const {
+  blankAccess,
+  ensureTeamCollections,
+  applyTeamOp,
+  publicTeamSlice,
+  runBirthdayPosts,
+} = require("./team-modules.cjs");
+const { refreshOkrs, refreshCommunityOkrs } = require("./okr-engine.cjs");
 
 const PORT = Number(process.env.FINEEXT_HUB_PORT || process.env.PORT || 47910);
 const HOST = process.env.FINEEXT_HUB_HOST || "127.0.0.1";
@@ -71,6 +85,15 @@ function emptyWorkspace(name, memberIds) {
     areas: [],
     vault: { salt: "", verifier: "", accessUserIds: [], entries: [] },
     signatures: [],
+    attendance: [],
+    access: blankAccess(),
+    absences: [],
+    approvals: [],
+    kbPages: [],
+    incidents: [],
+    releases: [],
+    okrs: [],
+    __birthdaysPosted: {},
   };
 }
 
@@ -98,6 +121,15 @@ function packState(users, workspaces, activeWorkspaceId) {
     areas: active.areas || [],
     vault: active.vault || blankVault(),
     signatures: active.signatures || [],
+    attendance: active.attendance || [],
+    access: active.access || blankAccess(),
+    absences: active.absences || [],
+    approvals: active.approvals || [],
+    kbPages: active.kbPages || [],
+    incidents: active.incidents || [],
+    releases: active.releases || [],
+    okrs: active.okrs || [],
+    __birthdaysPosted: active.__birthdaysPosted || {},
     _workspaces: workspaces,
   };
 }
@@ -123,13 +155,22 @@ async function createHub(userDataDir) {
     if (parsed.version === 3 && Array.isArray(parsed._workspaces) && parsed._workspaces.length) {
       workspaces = parsed._workspaces;
       activeWorkspaceId = parsed.activeWorkspaceId || workspaces[0].id;
-      const byId = new Map(staffUsers.map((user) => [user.id, user]));
-      for (const old of parsed.users || []) {
-        if (!byId.has(old.id) && old.email && !/^u-/.test(old.id)) {
-          /* keep only Finext ids */
-        }
-      }
-      users = staffUsers.length ? staffUsers : (parsed.users || []).filter((user) => !isMockUsers([user]));
+      const extras = new Map((parsed.users || []).map((user) => [user.id, user]));
+      users = staffUsers.length
+        ? staffUsers.map((user) => {
+          const prev = extras.get(user.id);
+          if (!prev) return user;
+          return {
+            ...user,
+            birthday: prev.birthday || "",
+            hireDate: prev.hireDate || "",
+            coverUserId: prev.coverUserId || null,
+            phone: user.phone || prev.phone || "",
+            status: prev.status || user.status || "",
+            statusEmoji: prev.statusEmoji || user.statusEmoji || "",
+          };
+        })
+        : (parsed.users || []).filter((user) => !isMockUsers([user]));
     } else if (parsed.version === 2 && !isMockUsers(parsed.users)) {
       workspaces = [{
         id: uid("ws"),
@@ -166,6 +207,7 @@ async function createHub(userDataDir) {
   }
 
   ensureBot(users);
+  ensureAttendanceBot(users);
 
   for (const space of workspaces) {
     space.lists = space.lists || [];
@@ -177,6 +219,8 @@ async function createHub(userDataDir) {
     space.vault.entries = Array.isArray(space.vault.entries) ? space.vault.entries : [];
     space.vault.accessUserIds = Array.isArray(space.vault.accessUserIds) ? space.vault.accessUserIds : [];
     space.signatures = Array.isArray(space.signatures) ? space.signatures : [];
+    space.attendance = Array.isArray(space.attendance) ? space.attendance : [];
+    ensureTeamCollections(space, users);
     for (const id of staffIds) {
       if (!space.memberIds.includes(id)) space.memberIds.push(id);
     }
@@ -189,6 +233,7 @@ async function createHub(userDataDir) {
     }
     ensureOrgStructure(space, users);
     ensureOnboarding(space, users);
+    ensureAttendanceChannel(space, users);
   }
 
   let state = packState(users, workspaces, activeWorkspaceId);
@@ -199,6 +244,8 @@ async function createHub(userDataDir) {
   state.areas = state.areas || [];
   state.vault = state.vault || blankVault();
   state.signatures = state.signatures || [];
+  state.attendance = state.attendance || [];
+  ensureTeamCollections(state, state.users);
   state.dbError = staffResult.error || null;
   state.dbSyncedAt = Date.now();
 
@@ -217,6 +264,15 @@ async function createHub(userDataDir) {
     active.areas = state.areas || [];
     active.vault = state.vault || blankVault();
     active.signatures = state.signatures || [];
+    active.attendance = state.attendance || [];
+    active.access = state.access || blankAccess();
+    active.absences = state.absences || [];
+    active.approvals = state.approvals || [];
+    active.kbPages = state.kbPages || [];
+    active.incidents = state.incidents || [];
+    active.releases = state.releases || [];
+    active.okrs = state.okrs || [];
+    active.__birthdaysPosted = state.__birthdaysPosted || {};
     const payload = {
       version: 3,
       users: state.users,
@@ -259,7 +315,74 @@ async function createHub(userDataDir) {
       denied: false,
     };
   }
+  function attendanceFor(userId) {
+    const all = state.attendance || [];
+    const user = state.users.find((item) => item.id === userId);
+    if (isVaultAdmin(user)) return all;
+    return all.filter((item) => item.userId === userId);
+  }
+  function canSeeSignature(doc, userId) {
+    if (!doc || !userId) return false;
+    if (doc.createdBy === userId) return true;
+    const user = state.users.find((item) => item.id === userId);
+    const email = String(user?.email || "").toLowerCase();
+    return (doc.signers || []).some((item) => (
+      item.userId === userId
+      || (email && item.email && item.email === email)
+    ));
+  }
+  function signaturesFor(userId) {
+    return (state.signatures || []).filter((doc) => canSeeSignature(doc, userId));
+  }
+  function ensureDirectChannel(userA, userB) {
+    const memberIds = [...new Set([userA, userB])].filter((id) => state.users.some((user) => user.id === id));
+    if (memberIds.length < 2) return null;
+    const id = ["dm", ...memberIds].sort().join(":");
+    let channel = state.channels.find((item) => item.id === id);
+    if (!channel) {
+      const others = state.users.filter((user) => memberIds.includes(user.id));
+      channel = {
+        id,
+        name: others.map((user) => user.name).join(", "),
+        topic: "",
+        description: "Mensaje directo",
+        kind: "dm",
+        private: true,
+        memberIds,
+        starredBy: [],
+        bookmarks: [],
+        canvas: "",
+      };
+      state.channels.push(channel);
+    }
+    return channel.id;
+  }
+  function notifySignatureParties(doc, fromUserId, text, attachments, opts = {}) {
+    const targets = new Set();
+    if (opts.includeCreator !== false && doc.createdBy) targets.add(doc.createdBy);
+    if (opts.includeSigners !== false) {
+      for (const signer of doc.signers || []) {
+        if (signer.userId) targets.add(signer.userId);
+      }
+    }
+    if (opts.onlyUserId) {
+      targets.clear();
+      targets.add(opts.onlyUserId);
+    }
+    targets.delete(fromUserId);
+    for (const userId of targets) {
+      const channelId = ensureDirectChannel(fromUserId, userId);
+      if (!channelId) continue;
+      state.messages.push(blankMessage({
+        channelId,
+        userId: fromUserId,
+        text,
+        attachments: attachments || [],
+      }));
+    }
+  }
   function publicState(forUserId) {
+    const team = publicTeamSlice(state, forUserId);
     return {
       version: 3,
       users: state.users.map((user) => ({ ...user, presence: presence.get(user.id) || "offline" })),
@@ -277,7 +400,16 @@ async function createHub(userDataDir) {
       scheduled: (state.scheduled || []).filter((item) => !item.sent),
       areas: state.areas || [],
       vault: vaultFor(forUserId),
-      signatures: state.signatures || [],
+      signatures: signaturesFor(forUserId),
+      attendance: attendanceFor(forUserId),
+      access: team.access,
+      absences: team.absences,
+      approvals: team.approvals,
+      kbPages: team.kbPages,
+      incidents: team.incidents,
+      releases: team.releases,
+      okrs: team.okrs,
+      okrMetrics: state.okrMetrics || null,
       dbError: state.dbError || null,
       dbSyncedAt: state.dbSyncedAt || null,
     };
@@ -323,6 +455,15 @@ async function createHub(userDataDir) {
       current.areas = state.areas || [];
       current.vault = state.vault || blankVault();
       current.signatures = state.signatures || [];
+      current.attendance = state.attendance || [];
+      current.access = state.access || blankAccess();
+      current.absences = state.absences || [];
+      current.approvals = state.approvals || [];
+      current.kbPages = state.kbPages || [];
+      current.incidents = state.incidents || [];
+      current.releases = state.releases || [];
+      current.okrs = state.okrs || [];
+      current.__birthdaysPosted = state.__birthdaysPosted || {};
     }
     state.activeWorkspaceId = next.id;
     state.channels = next.channels;
@@ -338,6 +479,16 @@ async function createHub(userDataDir) {
     state.areas = next.areas || [];
     state.vault = next.vault || blankVault();
     state.signatures = next.signatures || [];
+    state.attendance = next.attendance || [];
+    ensureTeamCollections(next, state.users);
+    state.access = next.access || blankAccess();
+    state.absences = next.absences || [];
+    state.approvals = next.approvals || [];
+    state.kbPages = next.kbPages || [];
+    state.incidents = next.incidents || [];
+    state.releases = next.releases || [];
+    state.okrs = next.okrs || [];
+    state.__birthdaysPosted = next.__birthdaysPosted || {};
     rooms.clear();
     return true;
   }
@@ -390,6 +541,8 @@ async function createHub(userDataDir) {
       const space = emptyWorkspace(name, state.users.map((user) => user.id));
       ensureOrgStructure(space, state.users);
       ensureOnboarding(space, state.users);
+      ensureAttendanceChannel(space, state.users);
+      ensureTeamCollections(space, state.users);
       state._workspaces.push(space);
       activateWorkspace(space.id);
     } else if (op.type === "workspace.switch") {
@@ -633,6 +786,22 @@ async function createHub(userDataDir) {
       if (op.title) actor.title = String(op.title).slice(0, 60);
       if (op.color) actor.color = String(op.color).slice(0, 20);
       if (typeof op.phone === "string") actor.phone = op.phone.slice(0, 40);
+      if (typeof op.birthday === "string") {
+        const b = op.birthday.trim();
+        actor.birthday = /^\d{4}-\d{2}-\d{2}$/.test(b) || /^\d{2}-\d{2}$/.test(b) ? b : "";
+      }
+      if (typeof op.hireDate === "string") {
+        const h = op.hireDate.trim();
+        actor.hireDate = /^\d{4}-\d{2}-\d{2}$/.test(h) ? h : "";
+      }
+      if ("coverUserId" in op) {
+        const cover = op.coverUserId ? String(op.coverUserId) : null;
+        if (cover && cover !== actorId && state.users.some((u) => u.id === cover && u.role !== "system")) {
+          actor.coverUserId = cover;
+        } else {
+          actor.coverUserId = null;
+        }
+      }
     } else if (op.type === "task.add") {
       state.tasks.push({
         id: uid("t"),
@@ -853,7 +1022,8 @@ async function createHub(userDataDir) {
       const doc = {
         id: uid("sign"),
         title,
-        channelId: op.channelId || null,
+        // Privado: nunca se anuncia en canales públicos; solo MD a firmantes.
+        channelId: null,
         messageId: op.messageId || null,
         fileName,
         mime,
@@ -867,19 +1037,24 @@ async function createHub(userDataDir) {
       };
       state.signatures.unshift(doc);
       state.signatures = state.signatures.slice(0, 80);
-      if (doc.channelId) {
-        const names = signers.map((item) => item.name).join(", ");
-        state.messages.push(blankMessage({
-          channelId: doc.channelId,
-          userId: actorId,
-          text: `ha enviado «${doc.title}» a firmar (${doc.id}). Firmantes: ${names}. Usa Más → Firmas o /firmas.`,
-          attachments: [{ id: uid("f"), name: fileName, mime, dataUrl: dataUrl.slice(0, 1_800_000) }],
-        }));
-      }
+      const preview = [{ id: uid("f"), name: fileName, mime, dataUrl: dataUrl.slice(0, 1_800_000) }];
+      notifySignatureParties(
+        doc,
+        actorId,
+        [
+          `📄 Te ha enviado «${doc.title}» para firmar.`,
+          `Documento privado · solo participantes de la firma.`,
+          `Abre Más → Firmas o escribe /firmas para revisar y firmar.`,
+          doc.note ? `Nota: ${doc.note}` : null,
+        ].filter(Boolean).join("\n"),
+        preview,
+        { includeCreator: false, includeSigners: true },
+      );
     } else if (op.type === "sign.sign") {
       state.signatures = state.signatures || [];
       const doc = state.signatures.find((item) => item.id === op.id);
       if (!doc || doc.status === "cancelled" || doc.status === "completed") return;
+      if (!canSeeSignature(doc, actorId)) return;
       const actor = state.users.find((user) => user.id === actorId);
       const signer = (doc.signers || []).find((item) => (
         item.id === op.signerId
@@ -897,24 +1072,27 @@ async function createHub(userDataDir) {
       const pending = (doc.signers || []).filter((item) => item.status === "pending");
       if (!pending.length) {
         doc.status = "completed";
-        if (doc.channelId) {
-          state.messages.push(blankMessage({
-            channelId: doc.channelId,
-            userId: actorId,
-            text: `«${doc.title}» (${doc.id}) ya está firmado por todos los firmantes.`,
-          }));
-        }
-      } else if (doc.channelId) {
-        state.messages.push(blankMessage({
-          channelId: doc.channelId,
-          userId: actorId,
-          text: `ha firmado «${doc.title}». Pendientes: ${pending.map((item) => item.name).join(", ")}.`,
-        }));
+        notifySignatureParties(
+          doc,
+          actorId,
+          `✅ «${doc.title}» ya está firmado por todos. Revisa el resultado en Más → Firmas.`,
+          [],
+          { includeCreator: true, includeSigners: true },
+        );
+      } else {
+        notifySignatureParties(
+          doc,
+          actorId,
+          `✍️ ha firmado «${doc.title}». Pendientes: ${pending.map((item) => item.name).join(", ")}.`,
+          [],
+          { onlyUserId: doc.createdBy, includeCreator: false, includeSigners: false },
+        );
       }
     } else if (op.type === "sign.decline") {
       state.signatures = state.signatures || [];
       const doc = state.signatures.find((item) => item.id === op.id);
       if (!doc || doc.status === "cancelled" || doc.status === "completed") return;
+      if (!canSeeSignature(doc, actorId)) return;
       const actor = state.users.find((user) => user.id === actorId);
       const signer = (doc.signers || []).find((item) => (
         item.id === op.signerId
@@ -926,35 +1104,81 @@ async function createHub(userDataDir) {
       signer.signedAt = Date.now();
       doc.status = "cancelled";
       doc.updatedAt = Date.now();
-      if (doc.channelId) {
-        state.messages.push(blankMessage({
-          channelId: doc.channelId,
-          userId: actorId,
-          text: `ha rechazado firmar «${doc.title}» (${doc.id}).`,
-        }));
-      }
+      notifySignatureParties(
+        doc,
+        actorId,
+        `⛔ ha rechazado firmar «${doc.title}». La solicitud queda cancelada.`,
+        [],
+        { includeCreator: true, includeSigners: true },
+      );
     } else if (op.type === "sign.cancel") {
       state.signatures = state.signatures || [];
       const doc = state.signatures.find((item) => item.id === op.id);
       if (!doc || doc.createdBy !== actorId) return;
       doc.status = "cancelled";
       doc.updatedAt = Date.now();
-      if (doc.channelId) {
-        state.messages.push(blankMessage({
-          channelId: doc.channelId,
-          userId: actorId,
-          text: `ha cancelado la solicitud de firma «${doc.title}» (${doc.id}).`,
-        }));
-      }
+      notifySignatureParties(
+        doc,
+        actorId,
+        `ha cancelado la solicitud privada de firma «${doc.title}».`,
+        [],
+        { includeCreator: false, includeSigners: true },
+      );
     } else if (op.type === "sign.delete") {
       state.signatures = state.signatures || [];
       const doc = state.signatures.find((item) => item.id === op.id);
       if (!doc) return;
       if (doc.createdBy !== actorId && !isVaultAdmin(actor)) return;
+      if (doc.createdBy === actorId) {
+        notifySignatureParties(
+          doc,
+          actorId,
+          `ha eliminado la solicitud de firma «${doc.title}».`,
+          [],
+          { includeCreator: false, includeSigners: true },
+        );
+      }
       state.signatures = state.signatures.filter((item) => item.id !== op.id);
+    } else if (op.type === "attendance.clockIn") {
+      const space = {
+        channels: state.channels,
+        messages: state.messages,
+        attendance: state.attendance || [],
+        memberIds: (state._workspaces.find((item) => item.id === state.activeWorkspaceId) || {}).memberIds || [],
+        __fichajesV1: true,
+      };
+      // Preserve seed flag from active workspace so welcome isn't re-posted.
+      const activeWs = state._workspaces.find((item) => item.id === state.activeWorkspaceId);
+      if (activeWs && activeWs.__fichajesV1) space.__fichajesV1 = true;
+      const result = clockIn(space, state.users, actorId, op.note);
+      if (result.error) return;
+      state.attendance = space.attendance;
+      state.messages = space.messages;
+      state.channels = space.channels;
+      if (activeWs) {
+        activeWs.__fichajesV1 = space.__fichajesV1;
+        activeWs.attendance = space.attendance;
+      }
+    } else if (op.type === "attendance.clockOut") {
+      const activeWs = state._workspaces.find((item) => item.id === state.activeWorkspaceId);
+      const space = {
+        channels: state.channels,
+        messages: state.messages,
+        attendance: state.attendance || [],
+        memberIds: (activeWs || {}).memberIds || [],
+        __fichajesV1: activeWs && activeWs.__fichajesV1 ? true : true,
+      };
+      const result = clockOut(space, state.users, actorId, op.note);
+      if (result.error) return;
+      state.attendance = space.attendance;
+      state.messages = space.messages;
+      state.channels = space.channels;
+      if (activeWs) activeWs.attendance = space.attendance;
     } else {
-      return;
+      const handled = applyTeamOp(state, op, actor, actorId, { uid, blankMessage });
+      if (handled !== true) return;
     }
+    refreshCommunityOkrs(state);
     save();
     snapshotAll();
   }
@@ -965,7 +1189,23 @@ async function createHub(userDataDir) {
       state.dbError = next.error;
       return;
     }
-    state.users = next.users;
+    const prevById = new Map((state.users || []).map((user) => [user.id, user]));
+    state.users = (next.users || []).map((user) => {
+      const prev = prevById.get(user.id);
+      if (!prev) return user;
+      return {
+        ...user,
+        birthday: prev.birthday || user.birthday || "",
+        hireDate: prev.hireDate || user.hireDate || "",
+        coverUserId: prev.coverUserId ?? user.coverUserId ?? null,
+        phone: user.phone || prev.phone || "",
+        status: prev.status || user.status || "",
+        statusEmoji: prev.statusEmoji || user.statusEmoji || "",
+      };
+    });
+    ensureBot(state.users);
+    ensureAttendanceBot(state.users);
+    ensureTeamCollections(state, state.users);
     state.dbError = null;
     state.dbSyncedAt = Date.now();
     const ids = next.users.map((user) => user.id);
@@ -976,11 +1216,12 @@ async function createHub(userDataDir) {
           channel.memberIds = [...new Set([...channel.memberIds.filter((id) => ids.includes(id)), ...ids])];
         }
       }
+      ensureTeamCollections(space, state.users);
     }
     state.channels = (state._workspaces.find((item) => item.id === state.activeWorkspaceId) || state._workspaces[0]).channels;
   }
 
-  // Deliver due scheduled messages every 15s.
+  // Deliver due scheduled messages every 15s; birthday posts hourly.
   setInterval(() => {
     const now = Date.now();
     let changed = false;
@@ -1003,6 +1244,31 @@ async function createHub(userDataDir) {
       snapshotAll();
     }
   }, 15000).unref?.();
+
+  setInterval(() => {
+    if (runBirthdayPosts(state, blankMessage)) {
+      save();
+      snapshotAll();
+    }
+  }, 60 * 60 * 1000).unref?.();
+  // Run once shortly after boot.
+  setTimeout(() => {
+    if (runBirthdayPosts(state, blankMessage)) {
+      save();
+      snapshotAll();
+    }
+  }, 8000).unref?.();
+
+  const syncOkrs = () => {
+    refreshOkrs(state, userDataDir).then((result) => {
+      if (result.changed) {
+        save();
+        snapshotAll();
+      }
+    }).catch(() => {});
+  };
+  setTimeout(syncOkrs, 5000).unref?.();
+  setInterval(syncOkrs, 5 * 60 * 1000).unref?.();
 
   const server = http.createServer((req, res) => {
     const url = String(req.url || "/");

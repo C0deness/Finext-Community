@@ -51,7 +51,7 @@ export function PrefsPanel(props: {
         <h3>Atajos</h3>
         <ul className="prefs-shortcuts">
           <li><kbd>Ctrl</kbd>+<kbd>K</kbd> Buscar</li>
-          <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> Actividad</li>
+          <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> Bandeja</li>
           <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> Nuevo mensaje</li>
           <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> Explorar canales</li>
           <li><kbd>Esc</kbd> Cerrar paneles</li>

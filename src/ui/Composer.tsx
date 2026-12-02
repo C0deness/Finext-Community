@@ -22,6 +22,9 @@ export const EMOJIS = ["👍", "❤️", "😂", "🎉", "✅", "👀", "🔥", 
 
 const SLASH_COMMANDS = [
   { id: "vm", label: "/vm", hint: "Graba y envía un mensaje de voz", insert: "/vm", action: "voice" as const },
+  { id: "entrar", label: "/entrar", hint: "Ficha tu entrada en #fichajes", insert: "/entrar" },
+  { id: "salir", label: "/salir", hint: "Ficha tu salida y cierra la jornada", insert: "/salir" },
+  { id: "horas", label: "/horas", hint: "Consulta horas · admins: /horas @persona", insert: "/horas" },
   { id: "firmar", label: "/firmar", hint: "Abre el módulo de firma de documentos", insert: "/firmar" },
   { id: "firmas", label: "/firmas", hint: "Lista solicitudes de firma pendientes", insert: "/firmas" },
   { id: "rename", label: "/rename", hint: "Cambia el nombre del canal o conversación", insert: "/rename " },

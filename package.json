@@ -1,9 +1,9 @@
 {
   "name": "finext-community",
   "productName": "Finext Community",
-  "version": "1.12.2",
+  "version": "1.14.7",
   "private": true,
-  "description": "Finext Community. Hub multi-PC, mensajeria, firmas, listas, flujos, clips y boveda de credenciales.",
+  "description": "Finext Community. Hub multi-PC, mensajeria, firmas, fichajes, listas, flujos, clips y boveda de credenciales.",
   "author": "Finext",
   "main": "electron/main.cjs",
   "scripts": {

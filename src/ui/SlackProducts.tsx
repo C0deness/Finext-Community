@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { formatDay, formatTime } from "../text";
 import type { Channel, Clip, CommunityState, TeamList, User, Workflow } from "../types";
 
@@ -37,9 +37,9 @@ export function ListsPanel(props: {
           Nueva lista
         </button>
       </header>
-      <p className="lead">Listas compartidas del equipo: checklist, onboarding, lanzamientos.</p>
+      <p className="lead">Checklists compartidos del día a día Finext · tucoxe: onboarding, operaciones, publicaciones, firmas y cierres.</p>
       <div className="cards">
-        {!lists.length && <p>Crea la primera lista del espacio.</p>}
+        {!lists.length && <p>Aún no hay listas. Reinicia Community para cargar las del equipo o crea una nueva.</p>}
         {lists.map((list: TeamList) => {
           const channel = props.channels.find((c) => c.id === list.channelId);
           const done = list.items.filter((i) => i.done).length;
@@ -242,6 +242,9 @@ export function AdminPanel(props: {
   onRefreshUsers: () => void;
   onSetAreaLead?: (areaId: string, userId: string | null) => void;
   onOpenChannel?: (id: string) => void;
+  onSend?: (op: Record<string, unknown>) => void;
+  onToast?: (msg: string) => void;
+  accessBlock?: ReactNode;
 }) {
   const admins = props.state.users.filter((u) => /admin|owner|director|ceo|cto/i.test(`${u.role || ""} ${u.title || ""}`));
   const people = props.state.users.filter((user) => user.role !== "system");
@@ -302,6 +305,8 @@ export function AdminPanel(props: {
           );
         })}
       </div>
+
+      {props.accessBlock}
 
       <h3 style={{ marginTop: 16 }}>Roles detectados</h3>
       <div className="cards">

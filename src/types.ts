@@ -12,6 +12,12 @@ export type User = {
   tz: string;
   email?: string;
   role?: string;
+  /** YYYY-MM-DD or MM-DD */
+  birthday?: string;
+  /** YYYY-MM-DD hire / anniversary date */
+  hireDate?: string;
+  /** Who covers this person when away */
+  coverUserId?: string | null;
 };
 
 export type WorkspaceSummary = {
@@ -98,6 +104,15 @@ export type SignDocument = {
   updatedAt: number;
   signers: SignSigner[];
   note: string;
+};
+
+export type AttendanceEntry = {
+  id: string;
+  userId: string;
+  inAt: number;
+  outAt: number | null;
+  note: string;
+  messageId: string | null;
 };
 
 export type Attachment = {
@@ -205,6 +220,110 @@ export type ScheduledMessage = {
   sent: boolean;
 };
 
+export type WorkspaceAccess = {
+  approverUserIds: string[];
+  kbEditorUserIds: string[];
+  itUserIds: string[];
+};
+
+export type AbsenceStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type AbsenceKind = "vacation" | "sick" | "personal" | "other";
+
+export type AbsenceRequest = {
+  id: string;
+  userId: string;
+  kind: AbsenceKind;
+  startDate: string;
+  endDate: string;
+  note: string;
+  status: AbsenceStatus;
+  reviewedBy: string | null;
+  reviewedAt: number | null;
+  reviewNote: string;
+  createdAt: number;
+};
+
+export type ApprovalStatus = "open" | "approved" | "rejected";
+
+export type ApprovalRequest = {
+  id: string;
+  title: string;
+  detail: string;
+  createdBy: string;
+  createdAt: number;
+  status: ApprovalStatus;
+  decidedBy: string | null;
+  decidedAt: number | null;
+  decisionNote: string;
+};
+
+export type KbPage = {
+  id: string;
+  title: string;
+  body: string;
+  areaId: string | null;
+  tags: string[];
+  createdBy: string;
+  updatedBy: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type IncidentStatus = "open" | "in_progress" | "resolved" | "closed";
+export type IncidentPriority = "low" | "medium" | "high" | "critical";
+
+export type Incident = {
+  id: string;
+  title: string;
+  detail: string;
+  priority: IncidentPriority;
+  status: IncidentStatus;
+  createdBy: string;
+  assigneeId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  resolvedAt: number | null;
+  comments: { id: string; userId: string; text: string; createdAt: number }[];
+};
+
+export type ReleaseItem = {
+  id: string;
+  title: string;
+  version: string;
+  environment: string;
+  notes: string;
+  createdBy: string;
+  createdAt: number;
+  channelId: string | null;
+};
+
+export type OkrItem = {
+  id: string;
+  title: string;
+  detail: string;
+  areaId: string | null;
+  ownerId: string | null;
+  quarter: string;
+  progress: number;
+  /** Metric id used to auto-compute progress */
+  metricKey?: string | null;
+  /** If set, target = live value of this metric (e.g. team size) */
+  targetMetricKey?: string | null;
+  target?: number | null;
+  current?: number | null;
+  unit?: string;
+  auto?: boolean;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type OkrMetricsSnapshot = {
+  syncedAt: number;
+  values: Record<string, number>;
+  error?: string | null;
+};
+
 export type CommunityState = {
   version: 2 | 3;
   users: User[];
@@ -221,6 +340,15 @@ export type CommunityState = {
   areas?: OrgArea[];
   vault?: VaultState | null;
   signatures?: SignDocument[];
+  attendance?: AttendanceEntry[];
+  access?: WorkspaceAccess;
+  absences?: AbsenceRequest[];
+  approvals?: ApprovalRequest[];
+  kbPages?: KbPage[];
+  incidents?: Incident[];
+  releases?: ReleaseItem[];
+  okrs?: OkrItem[];
+  okrMetrics?: OkrMetricsSnapshot | null;
   workspaces?: WorkspaceSummary[];
   activeWorkspaceId?: string;
   dbError?: string | null;
@@ -305,8 +433,28 @@ export type FinextBridge = {
   };
 };
 
-export type Rail = "home" | "dms" | "activity" | "files" | "later" | "more";
-export type MoreView = "tasks" | "canvas" | "lists" | "workflows" | "clips" | "people" | "prefs" | "admin" | "vault" | "sign";
+export type Rail = "home" | "dms" | "inbox" | "more";
+export type InboxTab = "activity" | "files" | "later";
+export type MoreView =
+  | "tasks"
+  | "canvas"
+  | "lists"
+  | "workflows"
+  | "clips"
+  | "people"
+  | "prefs"
+  | "admin"
+  | "vault"
+  | "sign"
+  | "today"
+  | "directory"
+  | "absences"
+  | "approvals"
+  | "kb"
+  | "incidents"
+  | "releases"
+  | "birthdays"
+  | "okrs";
 
 declare global {
   interface Window {

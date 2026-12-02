@@ -3,17 +3,23 @@ import type { Channel, CommunityState, Rail, User, WorkspaceAppId } from "../typ
 import { AppMark, GOOGLE_APPS } from "./GoogleWorkspace";
 import {
   IconAt,
+  IconBell,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
+  IconClock,
   IconCompose,
+  IconFiles,
   IconHash,
+  IconLater,
   IconLock,
   IconMore,
   IconPlus,
   IconSearch,
   IconStar,
 } from "./icons";
+import type { ActivityFilter, FilesFilter, LaterFilter } from "./RailPanels";
+import type { InboxTab } from "../types";
 import { PARTNER_APPS, PartnerMark } from "./PartnerApps";
 import type { NotifyMode, SideSection } from "./ChannelMenu";
 
@@ -130,9 +136,15 @@ export function ChannelRow(props: {
       onContextMenu={(event) => { event.preventDefault(); props.onMenu(channel.id, event.clientX, event.clientY); }}
     >
       {channel.kind === "channel" ? (
-        <span className={channel.private ? "sn-lock" : "sn-hash"} aria-hidden>
-          {channel.private ? <IconLock size={13} /> : <IconHash size={13} />}
-        </span>
+        channel.id === "c-fichajes" || channel.name === "fichajes" ? (
+          <span className="sn-clock" aria-hidden title="Fichajes">
+            <IconClock size={13} />
+          </span>
+        ) : (
+          <span className={channel.private ? "sn-lock" : "sn-hash"} aria-hidden>
+            {channel.private ? <IconLock size={13} /> : <IconHash size={13} />}
+          </span>
+        )
       ) : other ? (
         <Avatar user={other} small />
       ) : (
@@ -316,6 +328,95 @@ export function SideChoices<T extends string>({ title, value, options, onChange 
         <div className="sn-section-head static"><span className="sn-section-title">{title}</span></div>
         {options.map(([id, label]) => (
           <button key={id} className={value === id ? "sn-row active" : "sn-row"} type="button" onClick={() => onChange(id)}>
+            <span className="label">{label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Actividad + Archivos + Más tarde como subsecciones de Bandeja. */
+export function InboxSidebar(props: {
+  tab: InboxTab;
+  onTab: (tab: InboxTab) => void;
+  activityFilter: ActivityFilter;
+  onActivityFilter: (value: ActivityFilter) => void;
+  filesFilter: FilesFilter;
+  onFilesFilter: (value: FilesFilter) => void;
+  laterFilter: LaterFilter;
+  onLaterFilter: (value: LaterFilter) => void;
+  activityCount: number;
+  savedCount: number;
+  dueCount: number;
+}) {
+  const tabs: { id: InboxTab; label: string; icon: ReactNode; hint?: string }[] = [
+    { id: "activity", label: "Actividad", icon: <IconBell size={13} />, hint: props.activityCount ? String(props.activityCount) : undefined },
+    { id: "files", label: "Archivos", icon: <IconFiles size={13} /> },
+    { id: "later", label: "Más tarde", icon: <IconLater size={13} />, hint: props.dueCount ? String(props.dueCount) : props.savedCount ? String(props.savedCount) : undefined },
+  ];
+
+  const filters =
+    props.tab === "activity"
+      ? ([
+          ["all", "Todo"],
+          ["mentions", "Menciones"],
+          ["threads", "Hilos"],
+          ["reactions", "Reacciones"],
+        ] as [ActivityFilter, string][])
+      : props.tab === "files"
+        ? ([
+            ["all", "Todos"],
+            ["images", "Imágenes"],
+            ["docs", "Documentos"],
+            ["other", "Otros"],
+          ] as [FilesFilter, string][])
+        : ([
+            ["saved", `Guardados${props.savedCount ? ` · ${props.savedCount}` : ""}`],
+            ["reminders", `Recordatorios${props.dueCount ? ` · ${props.dueCount}` : ""}`],
+            ["done", "Completados"],
+          ] as [LaterFilter, string][]);
+
+  return (
+    <div className="sidebar-scroll sn-scroll">
+      <div className="sn-block">
+        <div className="sn-section-head static"><span className="sn-section-title">Bandeja</span></div>
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            className={props.tab === item.id ? "sn-row active" : "sn-row"}
+            type="button"
+            onClick={() => props.onTab(item.id)}
+          >
+            <span className="sn-hash" aria-hidden>{item.icon}</span>
+            <span className="label">{item.label}</span>
+            {item.hint ? <span className="count">{item.hint}</span> : null}
+          </button>
+        ))}
+      </div>
+      <div className="sn-block">
+        <div className="sn-section-head static">
+          <span className="sn-section-title">
+            {props.tab === "activity" ? "Filtro de actividad" : props.tab === "files" ? "Tipo de archivo" : "Seguimiento"}
+          </span>
+        </div>
+        {filters.map(([id, label]) => (
+          <button
+            key={id}
+            className={
+              (props.tab === "activity" && props.activityFilter === id)
+              || (props.tab === "files" && props.filesFilter === id)
+              || (props.tab === "later" && props.laterFilter === id)
+                ? "sn-row active"
+                : "sn-row"
+            }
+            type="button"
+            onClick={() => {
+              if (props.tab === "activity") props.onActivityFilter(id as ActivityFilter);
+              else if (props.tab === "files") props.onFilesFilter(id as FilesFilter);
+              else props.onLaterFilter(id as LaterFilter);
+            }}
+          >
             <span className="label">{label}</span>
           </button>
         ))}

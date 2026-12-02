@@ -6,7 +6,6 @@ import {
   IconDeny,
   IconEye,
   IconFiles,
-  IconHash,
   IconPlus,
   IconSearch,
   IconSign,
@@ -274,9 +273,6 @@ export function SignPanel(props: Props) {
   const selectedSigner = selected ? mySigner(selected, props.me) : null;
   const canSign = Boolean(selectedSigner && selectedSigner.status === "pending" && selected?.status === "sent");
   const selectedProg = selected ? progressOf(selected) : null;
-  const channel = selected?.channelId
-    ? props.state.channels.find((item) => item.id === selected.channelId)
-    : null;
 
   const resetCreate = () => {
     setCreateOpen(false);
@@ -309,7 +305,7 @@ export function SignPanel(props: Props) {
     setBusy(true);
     props.onCreate({
       title: title.trim() || file.name,
-      channelId: props.channelId,
+      channelId: null,
       fileName: file.name,
       mime: file.mime,
       dataUrl: file.dataUrl,
@@ -318,7 +314,7 @@ export function SignPanel(props: Props) {
       signers,
     });
     resetCreate();
-    props.onToast("Solicitud de firma enviada");
+    props.onToast("Solicitud privada enviada a los firmantes");
   };
 
   const submitSign = () => {
@@ -345,7 +341,7 @@ export function SignPanel(props: Props) {
           <span className="vault-mark" aria-hidden><IconSign size={20} /></span>
           <div>
             <h2>Firmas</h2>
-            <p>{counts.pending} por firmar · {counts.completed} completados · pad manuscrito</p>
+            <p>{counts.pending} por firmar · {counts.completed} completados · privado entre firmantes</p>
           </div>
         </div>
         <div className="vault-top-actions">
@@ -457,20 +453,13 @@ export function SignPanel(props: Props) {
                       <div className="sign-progress"><i style={{ width: `${(selectedProg.done / selectedProg.total) * 100}%` }} /></div>
                       <div className="meta" style={{ marginTop: 6 }}>{selectedProg.done} de {selectedProg.total} firmas recogidas</div>
                     </div>
-                    {channel ? (
-                      <div className="vault-field-card">
-                        <span className="vault-label">Canal</span>
-                        <div className="vault-value-row">
-                          <span className="vault-value-row" style={{ gap: 6 }}>
-                            <IconHash size={14} />
-                            <strong>{channel.name}</strong>
-                          </span>
-                          {props.onOpenChannel ? (
-                            <button className="vault-icon-btn" type="button" onClick={() => props.onOpenChannel?.(channel.id)}>Abrir</button>
-                          ) : null}
-                        </div>
+                    <div className="vault-field-card">
+                      <span className="vault-label">Visibilidad</span>
+                      <div className="vault-value-row">
+                        <strong>Privado</strong>
+                        <span className="meta">Solo iniciador y firmantes</span>
                       </div>
-                    ) : null}
+                    </div>
                     {selected.note ? (
                       <div className="vault-field-card">
                         <span className="vault-label">Nota</span>
@@ -559,7 +548,7 @@ export function SignPanel(props: Props) {
             onSubmit={(event) => { event.preventDefault(); submitCreate(); }}
           >
             <h2>Nueva solicitud de firma</h2>
-            <p className="modal-lead">PDF o imagen · firmantes Finext · aviso en el canal activo.</p>
+            <p className="modal-lead">PDF o imagen · solo tú y los firmantes · aviso privado por mensaje directo.</p>
             <label className="field">
               Título
               <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contrato comercial" autoFocus />

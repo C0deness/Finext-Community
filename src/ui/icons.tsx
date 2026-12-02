@@ -59,6 +59,12 @@ export const IconFiles = (props: IconProps = {}) => (
 export const IconLater = (props: IconProps = {}) => (
   <Icon {...props}><Path d="M12 7v6l4 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></Icon>
 );
+export const IconClock = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" />
+    <Path d="M12 7v5l3.2 1.8" />
+  </Icon>
+);
 export const IconMore = (props: IconProps = {}) => (
   <Icon {...props}><Path d="M6 12h.01M12 12h.01M18 12h.01" /></Icon>
 );
@@ -454,5 +460,66 @@ export const IconSign = (props: IconProps = {}) => (
     <Path d="M7 4h8l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
     <Path d="M15 4v5h5" />
     <Path d="M8.5 17.5c1.8-3.2 3.4-4.6 5.8-5.2 1.2-.3 1.7.7.8 1.4-1.6 1.2-3.4 2.4-5.1 3.4H8.5z" />
+  </Icon>
+);
+export const IconToday = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M7 4v2M17 4v2" />
+    <Path d="M5 8h14v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8z" />
+    <Path d="M5 12h14" />
+  </Icon>
+);
+export const IconDirectory = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M12 5v14" />
+    <Path d="M12 8h5v3h-5" />
+    <Path d="M12 14H7v3h5" />
+    <Path d="M10 5a2 2 0 1 0 4 0 2 2 0 0 0-4 0" />
+  </Icon>
+);
+export const IconAbsence = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M7 4v2M17 4v2" />
+    <Path d="M5 8h14v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8z" />
+    <Path d="M9 14h6M12 11v6" />
+  </Icon>
+);
+export const IconApprove = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M9 11.5 11 13.5 15.5 9" />
+    <Path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" />
+  </Icon>
+);
+export const IconBook = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v16H7.5A2.5 2.5 0 0 0 5 21.5z" />
+    <Path d="M5 5.5V21.5" />
+  </Icon>
+);
+export const IconBug = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M9 9V7a3 3 0 0 1 6 0v2" />
+    <Path d="M8 10h8v7a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2z" />
+    <Path d="M5 12h3M16 12h3M5 16h3M16 16h3M12 10v9" />
+  </Icon>
+);
+export const IconRocket = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M5 15c2-1 4-4 5.5-7.5C12 4 14.5 2.5 18 3c.5 3.5-1 6-4.5 7.5C10 12 7 14 5 15z" />
+    <Path d="M9 15l-3 3M11.5 9.5l1.2 1.2" />
+  </Icon>
+);
+export const IconCake = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M12 4v3" />
+    <Path d="M8 10h8v3H8z" />
+    <Path d="M6 13h12v6a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z" />
+  </Icon>
+);
+export const IconTarget = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" />
+    <Path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10z" />
+    <Path d="M12 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z" />
   </Icon>
 );

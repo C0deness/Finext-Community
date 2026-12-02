@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useCommunity } from "./net";
 import { formatDay, formatTime, initials, renderRich, sameDay } from "./text";
-import type { Attachment, Channel, CommunityState, GoogleAppId, Message, MoreView, Profile, Rail, User, WorkspaceAppId } from "./types";
+import type { Attachment, Channel, CommunityState, GoogleAppId, InboxTab, Message, MoreView, Profile, Rail, User, WorkspaceAppId } from "./types";
 import { ChannelMenu, type NotifyMode, type SideSection } from "./ui/ChannelMenu";
 import { ChannelBrowser, ConversationEditor } from "./ui/ChannelBrowser";
 import { Attachments, Composer, EMOJIS } from "./ui/Composer";
@@ -10,23 +11,29 @@ import { AppMark, GOOGLE_APPS, GoogleSurface, GoogleUnfurls, useGoogle } from ".
 import { OutlookSurface } from "./ui/OutlookWorkspace";
 import { isPartnerApp, PartnerSurface } from "./ui/PartnerApps";
 import { Huddle } from "./ui/Huddle";
+import { canSeeApprovals, canSeeIncidents } from "./access";
 import {
+  IconAbsence,
   IconAdmin,
+  IconApprove,
   IconAt,
   IconBell,
+  IconBook,
+  IconBug,
+  IconCake,
   IconCanvas,
   IconCheck,
   IconClip,
+  IconClock,
   IconClose,
   IconCompose,
+  IconDirectory,
   IconDm,
   IconExpandSidebar,
-  IconFiles,
   IconHash,
   IconHelp,
   IconHome,
   IconLabels,
-  IconLater,
   IconList,
   IconLock,
   IconMore,
@@ -35,14 +42,17 @@ import {
   IconPlus,
   IconPrefs,
   IconReply,
+  IconRocket,
   IconSearch,
   IconSidebar,
   IconSign,
   IconSmile,
   IconStar,
   IconStarFilled,
+  IconTarget,
   IconTasks,
   IconTheme,
+  IconToday,
   IconVault,
   IconVideo,
   IconWorkflow,
@@ -51,13 +61,27 @@ import { PrefsPanel, type NotifyDefaults } from "./ui/PrefsPanel";
 import { CanvasesPanel, FlowDialog, TaskDetail, TaskModal, TasksBoard } from "./ui/Productivity";
 import { ActivityPanel, collectActivity, FilesPanel, LaterPanel, mentionsMe, type ActivityFilter, type FilesFilter, type LaterFilter } from "./ui/RailPanels";
 import { AdminPanel, ClipsPanel, ListsPanel, WorkflowsPanel } from "./ui/SlackProducts";
+import {
+  AbsencesPanel,
+  AccessAdminBlock,
+  ApprovalsPanel,
+  BirthdaysPanel,
+  DirectoryPanel,
+  IncidentsPanel,
+  KnowledgePanel,
+  OkrsPanel,
+  ReleasesPanel,
+  TodayPanel,
+} from "./ui/TeamModules";
 import { VaultPanel } from "./ui/VaultPanel";
 import { SignPanel } from "./ui/SignPanel";
+import { AttendanceModals, FICHAJES_CHANNEL_ID, resolveHoursTarget, type AttendanceModal } from "./ui/AttendanceModals";
+import { LoginParticles } from "./ui/LoginParticles";
 import { SearchPanel } from "./ui/SearchPanel";
 import {
+  InboxSidebar,
   loadSidebarCollapsed,
   loadSidebarWidth,
-  SideChoices,
   SidebarChrome,
   SideNavList,
   SIDEBAR_COLLAPSE_KEY,
@@ -102,37 +126,56 @@ function Welcome({ onReady }: { onReady: (profile: Profile) => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="welcome">
-      <form className="welcome-card" onSubmit={(e) => {
-        e.preventDefault();
-        if (!email.trim() || !password || busy) return;
-        setBusy(true);
-        setError("");
-        void window.finext?.login(email.trim(), password).then((result) => {
-          setBusy(false);
-          if (result?.error || !result?.user) {
-            setError(result?.error || "No se pudo iniciar sesión.");
-            return;
-          }
-          onReady({
-            id: result.user.id,
-            name: result.user.name,
-            title: result.user.title,
-            color: result.user.color,
-            email: result.user.email,
-          });
-        }).catch((err) => {
-          setBusy(false);
-          setError(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
-        });
-      }}>
-        <img src="./brand/logo-light-full.png" alt="Finext" />
-        <h1>Finext Community</h1>
-        <p>Inicia sesión con tu correo y contraseña de Finext. Solo entra el equipo corporativo.</p>
-        <label className="field">Correo<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus placeholder="tu@finextgp.es" autoComplete="username" /></label>
-        <label className="field">Contraseña<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Tu contraseña Finext" autoComplete="current-password" /></label>
-        {error && <p className="g-error">{error}</p>}
-        <button className="primary-btn" type="submit" disabled={busy || !email.trim() || !password}>{busy ? "Comprobando…" : "Iniciar sesión"}</button>
-      </form>
+      <div className="welcome-fade" aria-hidden />
+      <LoginParticles />
+      <div className="welcome-shell">
+        <img
+          className="welcome-logo"
+          src="./brand/finext-community-logo.png"
+          alt="finext Community"
+          width={340}
+        />
+        <form
+          className="welcome-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!email.trim() || !password || busy) return;
+            setBusy(true);
+            setError("");
+            void window.finext?.login(email.trim(), password).then((result) => {
+              setBusy(false);
+              if (result?.error || !result?.user) {
+                setError(result?.error || "No se pudo iniciar sesión.");
+                return;
+              }
+              onReady({
+                id: result.user.id,
+                name: result.user.name,
+                title: result.user.title,
+                color: result.user.color,
+                email: result.user.email,
+              });
+            }).catch((err) => {
+              setBusy(false);
+              setError(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
+            });
+          }}
+        >
+          <p className="welcome-lead">Inicia sesión con tu correo y contraseña de Finext. Solo entra el equipo corporativo.</p>
+          <label className="field">
+            Correo
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus placeholder="tu@finextgp.es" autoComplete="username" />
+          </label>
+          <label className="field">
+            Contraseña
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Tu contraseña Finext" autoComplete="current-password" />
+          </label>
+          {error && <p className="g-error">{error}</p>}
+          <button className="welcome-submit" type="submit" disabled={busy || !email.trim() || !password}>
+            {busy ? "Comprobando…" : "Iniciar sesión"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
@@ -145,6 +188,12 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const [createMenu, setCreateMenu] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
   const createRoot = useRef<HTMLDivElement>(null);
+  const createPopRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const plusBtnRef = useRef<HTMLButtonElement>(null);
+  const morePopRef = useRef<HTMLDivElement>(null);
+  const [createPopStyle, setCreatePopStyle] = useState<CSSProperties>({});
+  const [morePopStyle, setMorePopStyle] = useState<CSSProperties>({});
   const [channelId, setChannelId] = useState(() => new URLSearchParams(location.hash.replace(/^#/, "")).get("channel") || "c-general");
   const [splitId, setSplitId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -179,11 +228,13 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const [taskOpen, setTaskOpen] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [attendanceModal, setAttendanceModal] = useState<AttendanceModal | null>(null);
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [inHuddle, setInHuddle] = useState(false);
   const [dividers, setDividers] = useState<Record<string, number>>({});
   const [jumpId, setJumpId] = useState<string | null>(() => new URLSearchParams(location.hash.replace(/^#/, "")).get("msg"));
+  const [inboxTab, setInboxTab] = useState<InboxTab>("activity");
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [filesFilter, setFilesFilter] = useState<FilesFilter>("all");
   const [laterFilter, setLaterFilter] = useState<LaterFilter>("saved");
@@ -203,15 +254,53 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const sidebarBeforeEmbed = useRef<boolean | null>(null);
   const me = state?.users.find((user) => user.id === profile.id) ?? null;
 
+  useLayoutEffect(() => {
+    if (!createMenu || !plusBtnRef.current) return;
+    const place = () => {
+      const rect = plusBtnRef.current!.getBoundingClientRect();
+      const width = 340;
+      const left = Math.min(window.innerWidth - width - 12, Math.max(8, rect.right + 10));
+      const maxHeight = Math.min(520, window.innerHeight - 24);
+      let bottom = window.innerHeight - rect.bottom;
+      if (bottom + maxHeight > window.innerHeight - 12) bottom = 12;
+      setCreatePopStyle({ position: "fixed", left, bottom, width, maxHeight, zIndex: 80 });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [createMenu]);
+
+  useLayoutEffect(() => {
+    if (!moreOpen || !moreBtnRef.current) return;
+    const place = () => {
+      const rect = moreBtnRef.current!.getBoundingClientRect();
+      const width = 260;
+      const left = Math.min(window.innerWidth - width - 12, Math.max(8, rect.right + 10));
+      const maxHeight = Math.min(560, window.innerHeight - 24);
+      let bottom = window.innerHeight - rect.bottom;
+      if (bottom + 120 > window.innerHeight) bottom = 12;
+      setMorePopStyle({ position: "fixed", left, bottom, width, maxHeight, zIndex: 80 });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [moreOpen]);
+
   useEffect(() => {
-    if (!createMenu) return;
+    if (!createMenu && !moreOpen) return;
     const close = (event: MouseEvent) => {
-      if (createRoot.current?.contains(event.target as Node)) return;
+      const target = event.target as Node;
+      if (createRoot.current?.contains(target)) return;
+      if (createPopRef.current?.contains(target)) return;
+      if (plusBtnRef.current?.contains(target)) return;
+      if (moreBtnRef.current?.contains(target)) return;
+      if (morePopRef.current?.contains(target)) return;
       setCreateMenu(false);
+      setMoreOpen(false);
     };
     const timer = window.setTimeout(() => window.addEventListener("mousedown", close), 0);
     return () => { window.clearTimeout(timer); window.removeEventListener("mousedown", close); };
-  }, [createMenu]);
+  }, [createMenu, moreOpen]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -320,7 +409,8 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         fired.current.add(reminder.id);
         if (notifyDefaults.desktop && !notifyDefaults.dnd) window.finext?.notify("Recordatorio", reminder.text);
         setLaterFilter("reminders");
-        setRail("later");
+        setInboxTab("later");
+        setRail("inbox");
       }
     }, 4000);
     return () => window.clearInterval(timer);
@@ -354,7 +444,8 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
       }
       if (event.key.toLowerCase() === "a" && event.shiftKey) {
         event.preventDefault();
-        setRail("activity");
+        setInboxTab("activity");
+        setRail("inbox");
         setGoogleView(null);
       }
       if (event.key.toLowerCase() === "l" && event.shiftKey) {
@@ -446,12 +537,30 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     });
   };
 
+  const hideAllEmbeds = () => {
+    void window.finext?.embed.hide("google");
+    void window.finext?.embed.hide("outlook");
+    void window.finext?.embed.hide("finext");
+    void window.finext?.embed.hide("tucoxe");
+    void window.finext?.embed.hide("trello");
+    void window.finext?.embed.hide("drawio");
+  };
+
   const restoreAfterEmbed = () => {
+    hideAllEmbeds();
     if (sidebarBeforeEmbed.current == null) return;
     const prev = sidebarBeforeEmbed.current;
     sidebarBeforeEmbed.current = null;
     setSidebarCollapsed(prev);
     localStorage.setItem(SIDEBAR_COLLAPSE_KEY, prev ? "1" : "0");
+  };
+
+  const openInbox = (tab: InboxTab = "activity") => {
+    setInboxTab(tab);
+    setRail("inbox");
+    setGoogleView(null);
+    restoreAfterEmbed();
+    if (tab === "activity") send({ type: "op", op: { type: "read.mark", channelId: "activity" } });
   };
 
   const openConnectedApp = (id: WorkspaceAppId | "directory") => {
@@ -530,6 +639,24 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
       setMore("sign");
       setRail("more");
       note("Abriendo módulo de firmas");
+      return;
+    }
+    if (/^\/entrar\b/i.test(trimmed)) {
+      setAttendanceModal({ kind: "in" });
+      return;
+    }
+    if (/^\/salir\b/i.test(trimmed)) {
+      setAttendanceModal({ kind: "out" });
+      return;
+    }
+    const hoursCmd = trimmed.match(/^\/horas(?:\s+(.+))?$/i);
+    if (hoursCmd) {
+      const resolved = resolveHoursTarget(state, me, hoursCmd[1]);
+      if (resolved.error) {
+        setAttendanceModal({ kind: "error", title: "Horas", message: resolved.error });
+        return;
+      }
+      setAttendanceModal({ kind: "hours", target: resolved.target, adminView: resolved.adminView });
       return;
     }
     const remind = trimmed.match(/^\/remind\s+(\d+)\s*(m|h)\s+(.+)/i);
@@ -769,67 +896,117 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             <IconExpandSidebar />
           </RailButton>
         )}
-        <RailButton label="Inicio" active={rail === "home" && !googleView} onClick={() => { setRail("home"); setGoogleView(null); restoreAfterEmbed(); }}><IconHome /></RailButton>
-        <RailButton label="Mensajes" active={rail === "dms"} onClick={() => { setRail("dms"); setGoogleView(null); restoreAfterEmbed(); }}><IconDm /></RailButton>
-        <RailButton label="Actividad" active={rail === "activity"} badge={activityCount} onClick={() => { setRail("activity"); setGoogleView(null); restoreAfterEmbed(); send({ type: "op", op: { type: "read.mark", channelId: "activity" } }); }}><IconBell /></RailButton>
-        <RailButton label="Archivos" active={rail === "files"} onClick={() => { setRail("files"); setGoogleView(null); restoreAfterEmbed(); }}><IconFiles /></RailButton>
-        <RailButton label="Más tarde" active={rail === "later"} badge={dueCount} onClick={() => { setRail("later"); setGoogleView(null); restoreAfterEmbed(); }}><IconLater /></RailButton>
-        <div className="rail-spacer" />
-        <RailButton label="Más" active={rail === "more" || moreOpen} onClick={() => setMoreOpen((v) => !v)}><IconMore /></RailButton>
-        <div className="rail-create" ref={createRoot}>
-          <button className={createMenu ? "rail-plus open" : "rail-plus"} type="button" title="Crear" aria-expanded={createMenu} onClick={() => { setCreateMenu((open) => !open); setMoreOpen(false); }}>{createMenu ? <IconClose size={18} /> : <IconPlus size={18} />}</button>
-          {createMenu && (
-            <CreateMenu
-              onMessage={() => { setCreateMenu(false); setGoogleView(null); setDmOpen(true); }}
-              onChannel={() => { setCreateMenu(false); setGoogleView(null); setRail("home"); setCreateOpen(true); }}
-              onHuddle={() => {
-                setCreateMenu(false);
-                if (!channel) { note("Abre un canal para iniciar la junta"); return; }
-                setGoogleView(null);
-                setRail("home");
-                send({ type: "huddle.join", channelId: channel.id });
-                setInHuddle(true);
-              }}
-              onCanvas={() => { setCreateMenu(false); setGoogleView(null); setMore("canvas"); setRail("more"); }}
-              onList={() => { setCreateMenu(false); setGoogleView(null); setMore("lists"); setRail("more"); }}
-              onFlow={() => { setCreateMenu(false); setGoogleView(null); setMore("workflows"); setRail("more"); }}
-              onInvite={() => { setCreateMenu(false); setGoogleView(null); setMore("people"); setRail("more"); }}
-            />
-          )}
-        </div>
-        <button className="rail-me" type="button" title={`${me.name}. ${status === "on" ? `Conectado · ${hubUrl}` : "Reconectando"}`} onClick={() => setProfileOpen(true)}>
-          <Avatar user={me} />
-        </button>
-        {moreOpen && (
-          <div className="more-pop">
-            <button type="button" onClick={() => savePrefs({ ...prefs, labels: true })}><IconLabels size={16} /><b>Iconos y texto</b>{prefs.labels && <IconCheck size={14} />}</button>
-            <button type="button" onClick={() => savePrefs({ ...prefs, labels: false })}><IconMore size={16} /><b>Solo iconos</b>{!prefs.labels && <IconCheck size={14} />}</button>
-            <button type="button" onClick={() => { toggleSidebar(); setMoreOpen(false); }}><IconSidebar size={16} /><b>{sidebarCollapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}</b><span>Ctrl+⇧D</span></button>
-            {([
-              ["tasks", "Tareas", <IconTasks size={16} key="t" />],
-              ["lists", "Listas", <IconList size={16} key="l" />],
-              ["canvas", "Lienzos", <IconCanvas size={16} key="c" />],
-              ["workflows", "Flujos", <IconWorkflow size={16} key="w" />],
-              ["clips", "Clips", <IconClip size={16} key="cl" />],
-              ["vault", "Gestor de Contraseñas", <IconVault size={16} key="v" />],
-              ["sign", "Firmas", <IconSign size={16} key="s" />],
-              ["people", "Personas", <IconPeople size={16} key="p" />],
-              ["admin", "Admin", <IconAdmin size={16} key="a" />],
-              ["prefs", "Preferencias", <IconPrefs size={16} key="pr" />],
-            ] as const).map(([id, label, icon]) => (
-              <button key={id} type="button" onClick={() => { setMore(id); setRail("more"); setMoreOpen(false); }}>{icon}<b>{label}</b></button>
-            ))}
-            <button type="button" onClick={() => { setHelpOpen(true); setMoreOpen(false); }}><IconHelp size={16} /><b>Atajos</b><span>Ctrl+/</span></button>
-            <button type="button" onClick={() => {
-              document.documentElement.classList.toggle("dark");
-              const on = document.documentElement.classList.contains("dark");
-              localStorage.setItem("finext-community-theme", on ? "dark" : "light");
-              setDark(on);
-              setMoreOpen(false);
-            }}><IconTheme size={16} /><b>{dark ? "Tema claro" : "Tema oscuro"}</b></button>
+        <RailButton label="Inicio" active={rail === "home" && !googleView} onClick={() => { hideAllEmbeds(); setRail("home"); setGoogleView(null); restoreAfterEmbed(); }}><IconHome /></RailButton>
+        <RailButton label="Mensajes" active={rail === "dms"} onClick={() => { hideAllEmbeds(); setRail("dms"); setGoogleView(null); restoreAfterEmbed(); }}><IconDm /></RailButton>
+        <RailButton
+          label="Bandeja"
+          active={rail === "inbox"}
+          badge={activityCount + dueCount}
+          onClick={() => { hideAllEmbeds(); openInbox(inboxTab); }}
+        >
+          <IconBell />
+        </RailButton>
+        <div className="rail-spacer" aria-hidden />
+        <div className="rail-footer">
+          <button
+            ref={moreBtnRef}
+            type="button"
+            className={rail === "more" || moreOpen ? "rail-item active" : "rail-item"}
+            aria-label="Más"
+            title="Más"
+            aria-expanded={moreOpen}
+            onClick={() => { setMoreOpen((v) => !v); setCreateMenu(false); }}
+          >
+            <IconMore />
+            <span>Más</span>
+          </button>
+          <div className="rail-create" ref={createRoot}>
+            <button
+              ref={plusBtnRef}
+              className={createMenu ? "rail-plus open" : "rail-plus"}
+              type="button"
+              title="Crear"
+              aria-label="Crear"
+              aria-expanded={createMenu}
+              onClick={() => { setCreateMenu((open) => !open); setMoreOpen(false); }}
+            >
+              {createMenu ? <IconClose size={18} /> : <IconPlus size={18} />}
+            </button>
+            {prefs.labels && <span className="rail-footer-label">Crear</span>}
           </div>
-        )}
+          <button
+            className="rail-me"
+            type="button"
+            title={`${me.name}. ${status === "on" ? `Conectado · ${hubUrl}` : "Reconectando"}`}
+            aria-label="Tu perfil"
+            onClick={() => setProfileOpen(true)}
+          >
+            <Avatar user={me} />
+          </button>
+          {prefs.labels && <span className="rail-footer-label">Tu perfil</span>}
+        </div>
       </nav>
+      {createMenu && createPortal(
+        <CreateMenu
+          menuRef={createPopRef}
+          style={createPopStyle}
+          onMessage={() => { setCreateMenu(false); hideAllEmbeds(); setGoogleView(null); setDmOpen(true); }}
+          onChannel={() => { setCreateMenu(false); hideAllEmbeds(); setGoogleView(null); setRail("home"); setCreateOpen(true); }}
+          onHuddle={() => {
+            setCreateMenu(false);
+            if (!channel) { note("Abre un canal para iniciar la junta"); return; }
+            hideAllEmbeds();
+            setGoogleView(null);
+            setRail("home");
+            send({ type: "huddle.join", channelId: channel.id });
+            setInHuddle(true);
+          }}
+          onCanvas={() => { setCreateMenu(false); setGoogleView(null); setMore("canvas"); setRail("more"); }}
+          onList={() => { setCreateMenu(false); setGoogleView(null); setMore("lists"); setRail("more"); }}
+          onFlow={() => { setCreateMenu(false); setGoogleView(null); setMore("workflows"); setRail("more"); }}
+          onInvite={() => { setCreateMenu(false); setGoogleView(null); setMore("people"); setRail("more"); }}
+        />,
+        document.body,
+      )}
+      {moreOpen && createPortal(
+        <div className="more-pop" ref={morePopRef} style={morePopStyle} onMouseDown={(event) => event.stopPropagation()}>
+          <button type="button" onClick={() => savePrefs({ ...prefs, labels: true })}><IconLabels size={16} /><b>Iconos y texto</b>{prefs.labels && <IconCheck size={14} />}</button>
+          <button type="button" onClick={() => savePrefs({ ...prefs, labels: false })}><IconMore size={16} /><b>Solo iconos</b>{!prefs.labels && <IconCheck size={14} />}</button>
+          <button type="button" onClick={() => { toggleSidebar(); setMoreOpen(false); }}><IconSidebar size={16} /><b>{sidebarCollapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}</b><span>Ctrl+⇧D</span></button>
+          {([
+            ["today", "Hoy", <IconToday size={16} key="today" />],
+            ["directory", "Directorio", <IconDirectory size={16} key="dir" />],
+            ["absences", "Ausencias", <IconAbsence size={16} key="abs" />],
+            ...(canSeeApprovals(me, state) ? [["approvals", "Decisiones", <IconApprove size={16} key="apr" />] as const] : []),
+            ["kb", "Conocimiento", <IconBook size={16} key="kb" />],
+            ...(canSeeIncidents(me, state) ? [["incidents", "Incidencias", <IconBug size={16} key="inc" />] as const] : []),
+            ["releases", "Lanzamientos", <IconRocket size={16} key="rel" />],
+            ["birthdays", "Cumples", <IconCake size={16} key="cake" />],
+            ["okrs", "OKR / Metas", <IconTarget size={16} key="okr" />],
+            ["tasks", "Tareas", <IconTasks size={16} key="t" />],
+            ["lists", "Listas", <IconList size={16} key="l" />],
+            ["canvas", "Lienzos", <IconCanvas size={16} key="c" />],
+            ["workflows", "Flujos", <IconWorkflow size={16} key="w" />],
+            ["clips", "Clips", <IconClip size={16} key="cl" />],
+            ["vault", "Gestor de Contraseñas", <IconVault size={16} key="v" />],
+            ["sign", "Firmas", <IconSign size={16} key="s" />],
+            ["people", "Personas", <IconPeople size={16} key="p" />],
+            ["admin", "Admin", <IconAdmin size={16} key="a" />],
+            ["prefs", "Preferencias", <IconPrefs size={16} key="pr" />],
+          ] as const).map(([id, label, icon]) => (
+            <button key={id} type="button" onClick={() => { setMore(id as MoreView); setRail("more"); setMoreOpen(false); }}>{icon}<b>{label}</b></button>
+          ))}
+          <button type="button" onClick={() => { setHelpOpen(true); setMoreOpen(false); }}><IconHelp size={16} /><b>Atajos</b><span>Ctrl+/</span></button>
+          <button type="button" onClick={() => {
+            document.documentElement.classList.toggle("dark");
+            const on = document.documentElement.classList.contains("dark");
+            localStorage.setItem("finext-community-theme", on ? "dark" : "light");
+            setDark(on);
+            setMoreOpen(false);
+          }}><IconTheme size={16} /><b>{dark ? "Tema claro" : "Tema oscuro"}</b></button>
+        </div>,
+        document.body,
+      )}
 
       <SidebarChrome
         spaceName={spaceName}
@@ -866,45 +1043,45 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onWindow={(id) => { window.finext?.openWindow(id); setMenu(null); }}
           />
         )}
-        {rail === "activity" && (
-          <SideChoices
-            title="Actividad"
-            value={activityFilter}
-            options={[
-              ["all", `Todo${activityCount ? ` · ${activityCount}` : ""}`],
-              ["mentions", "Menciones"],
-              ["threads", "Hilos"],
-              ["reactions", "Reacciones"],
-            ]}
-            onChange={setActivityFilter}
+        {rail === "inbox" && (
+          <InboxSidebar
+            tab={inboxTab}
+            onTab={(tab) => {
+              setInboxTab(tab);
+              if (tab === "activity") send({ type: "op", op: { type: "read.mark", channelId: "activity" } });
+            }}
+            activityFilter={activityFilter}
+            onActivityFilter={setActivityFilter}
+            filesFilter={filesFilter}
+            onFilesFilter={setFilesFilter}
+            laterFilter={laterFilter}
+            onLaterFilter={setLaterFilter}
+            activityCount={activityCount}
+            savedCount={savedCount}
+            dueCount={dueCount}
           />
         )}
-        {rail === "files" && (
-          <SideChoices
-            title="Archivos"
-            value={filesFilter}
-            options={[
-              ["all", "Todos"],
-              ["images", "Imágenes"],
-              ["docs", "Documentos"],
-              ["other", "Otros"],
-            ]}
-            onChange={setFilesFilter}
-          />
-        )}
-        {rail === "later" && (
-          <SideChoices
-            title="Más tarde"
-            value={laterFilter}
-            options={[
-              ["saved", `Guardados${savedCount ? ` · ${savedCount}` : ""}`],
-              ["reminders", `Recordatorios${dueCount ? ` · ${dueCount}` : ""}`],
-              ["done", "Completados"],
-            ]}
-            onChange={setLaterFilter}
-          />
-        )}
-        {rail === "more" && <StaticList title={{ tasks: "Tareas", lists: "Listas", canvas: "Lienzos", workflows: "Flujos", clips: "Clips", vault: "Gestor de Contraseñas", sign: "Firmas", people: "Personas", admin: "Admin", prefs: "Preferencias" }[more] || "Más"} items={["Todo el espacio"]} />}
+        {rail === "more" && <StaticList title={{
+          today: "Hoy",
+          directory: "Directorio",
+          absences: "Ausencias",
+          approvals: "Decisiones",
+          kb: "Conocimiento",
+          incidents: "Incidencias",
+          releases: "Lanzamientos",
+          birthdays: "Cumples",
+          okrs: "OKR / Metas",
+          tasks: "Tareas",
+          lists: "Listas",
+          canvas: "Lienzos",
+          workflows: "Flujos",
+          clips: "Clips",
+          vault: "Gestor de Contraseñas",
+          sign: "Firmas",
+          people: "Personas",
+          admin: "Admin",
+          prefs: "Preferencias",
+        }[more] || "Más"} items={["Todo el espacio"]} />}
       </SidebarChrome>
 
       <main className="main">
@@ -959,7 +1136,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onUnread={markUnread}
           />
         )}
-        {rail === "activity" && (
+        {rail === "inbox" && inboxTab === "activity" && (
           <ActivityPanel
             state={state}
             me={me}
@@ -978,11 +1155,12 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
               send({ type: "op", op: { type: "reminder.add", at: Date.now() + 3600000, text: message.text.slice(0, 180) || "Mensaje guardado", messageId: message.id } });
               note("Recordatorio en 1 hora");
               setLaterFilter("reminders");
+              setInboxTab("later");
             }}
             onMarkRead={() => send({ type: "op", op: { type: "read.mark", channelId: "activity" } })}
           />
         )}
-        {rail === "later" && (
+        {rail === "inbox" && inboxTab === "later" && (
           <LaterPanel
             state={state}
             me={me}
@@ -1000,7 +1178,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             }}
           />
         )}
-        {rail === "files" && (
+        {rail === "inbox" && inboxTab === "files" && (
           <FilesPanel
             state={state}
             me={me}
@@ -1097,6 +1275,41 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onOpenChannel={openChannel}
           />
         )}
+        {rail === "more" && more === "today" && (
+          <TodayPanel
+            state={state}
+            me={me}
+            onOpenModule={(id) => {
+              if (id === "inbox") { openInbox("later"); return; }
+              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases") {
+                setMore(id);
+                setRail("more");
+              }
+            }}
+          />
+        )}
+        {rail === "more" && more === "directory" && (
+          <DirectoryPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
+        {rail === "more" && more === "absences" && (
+          <AbsencesPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
+        {rail === "more" && more === "approvals" && (
+          <ApprovalsPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
+        {rail === "more" && more === "kb" && (
+          <KnowledgePanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
+        {rail === "more" && more === "incidents" && (
+          <IncidentsPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
+        {rail === "more" && more === "releases" && (
+          <ReleasesPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
+        {rail === "more" && more === "birthdays" && <BirthdaysPanel state={state} />}
+        {rail === "more" && more === "okrs" && (
+          <OkrsPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+        )}
         {rail === "more" && more === "admin" && (
           <AdminPanel
             state={state}
@@ -1108,6 +1321,14 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
               note(userId ? "Responsable de área asignado" : "Responsable de área quitado");
             }}
             onOpenChannel={openChannel}
+            accessBlock={(
+              <AccessAdminBlock
+                state={state}
+                me={me}
+                onSend={(op) => send({ type: "op", op })}
+                onToast={note}
+              />
+            )}
           />
         )}
         {rail === "more" && more === "prefs" && (
@@ -1260,10 +1481,38 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
       })()}
       {createOpen && <CreateChannel onClose={() => setCreateOpen(false)} onCreate={(name, topic, description, isPrivate) => { send({ type: "op", op: { type: "channel.create", name, topic, description, private: isPrivate } }); setCreateOpen(false); note("Canal creado"); }} />}
       {dmOpen && <NewMessage users={state.users.filter((user) => user.id !== me.id)} onClose={() => setDmOpen(false)} onStart={startChat} />}
-      {flowOpen && <FlowDialog onClose={() => setFlowOpen(false)} onCreate={(text, at) => { send({ type: "op", op: { type: "reminder.add", text, at } }); setFlowOpen(false); setLaterFilter("reminders"); setRail("later"); note("Flujo programado"); }} />}
-      {profileOpen && <ProfileModal user={me} onClose={() => setProfileOpen(false)} onSave={(patch) => { send({ type: "op", op: { type: "user.update", ...patch } }); onProfile({ ...profile, name: patch.name, title: patch.title, color: profile.color }); setProfileOpen(false); }} />}
+      {flowOpen && <FlowDialog onClose={() => setFlowOpen(false)} onCreate={(text, at) => { send({ type: "op", op: { type: "reminder.add", text, at } }); setFlowOpen(false); setLaterFilter("reminders"); openInbox("later"); note("Flujo programado"); }} />}
+      {profileOpen && (
+        <ProfileModal
+          user={me}
+          people={state.users.filter((user) => user.role !== "system" && user.id !== me.id)}
+          onClose={() => setProfileOpen(false)}
+          onSave={(patch) => {
+            send({ type: "op", op: { type: "user.update", ...patch } });
+            onProfile({ ...profile, name: patch.name, title: patch.title, color: profile.color });
+            setProfileOpen(false);
+          }}
+        />
+      )}
       {taskOpen && <TaskModal users={state.users} channels={visibleChannels} onClose={() => setTaskOpen(false)} onCreate={(task) => { send({ type: "op", op: { type: "task.add", ...task } }); setTaskOpen(false); note("Tarea creada"); }} />}
       {taskId && <TaskDetail task={state.tasks.find((task) => task.id === taskId) ?? null} users={state.users} channels={visibleChannels} onClose={() => setTaskId(null)} onComment={(text) => send({ type: "op", op: { type: "task.comment", id: taskId, text } })} onUpdate={(patch) => send({ type: "op", op: { type: "task.update", id: taskId, ...patch } })} onDelete={() => { send({ type: "op", op: { type: "task.delete", id: taskId } }); setTaskId(null); note("Tarea eliminada"); }} />}
+      <AttendanceModals
+        state={state}
+        me={me}
+        modal={attendanceModal}
+        onClose={() => setAttendanceModal(null)}
+        onClockIn={(noteText) => {
+          send({ type: "op", op: { type: "attendance.clockIn", note: noteText } });
+          window.finext?.notify("Fichajes", "Entrada registrada");
+          note("Entrada fichada");
+        }}
+        onClockOut={(noteText) => {
+          send({ type: "op", op: { type: "attendance.clockOut", note: noteText } });
+          window.finext?.notify("Fichajes", "Salida registrada");
+          note("Salida fichada");
+        }}
+        onOpenChannel={(id) => openChannel(id || FICHAJES_CHANNEL_ID)}
+      />
       {spaceOpen && (
         <SpaceMenu
           name={spaceName}
@@ -1273,7 +1522,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           onInvite={() => { setDmOpen(true); setSpaceOpen(false); }}
           onPrefs={() => { setMore("prefs"); setRail("more"); setSpaceOpen(false); }}
           onTasks={() => { setMore("tasks"); setRail("more"); setSpaceOpen(false); }}
-          onActivity={() => { setRail("activity"); setSpaceOpen(false); }}
+          onActivity={() => { openInbox("activity"); setSpaceOpen(false); }}
           onPeople={() => { setMore("people"); setRail("more"); setSpaceOpen(false); }}
           onApps={() => { openConnectedApp("directory"); setSpaceOpen(false); }}
           onSwitch={(id) => { send({ type: "op", op: { type: "workspace.switch", id } }); setChannelId("c-general"); setSpaceOpen(false); note("Espacio cambiado"); }}
@@ -1428,7 +1677,7 @@ function SpaceMenu(props: {
             <div className="ctx-note">Herramientas</div>
             <button type="button" onMouseDown={(event) => go(event, props.onPrefs)}>Personalizar apariencia</button>
             <button type="button" onMouseDown={(event) => go(event, props.onTasks)}>Tareas</button>
-            <button type="button" onMouseDown={(event) => go(event, props.onActivity)}>Actividad</button>
+            <button type="button" onMouseDown={(event) => go(event, props.onActivity)}>Bandeja</button>
             <div className="ctx-rule" />
             <div className="ctx-note">Ajustes</div>
             <button type="button" onMouseDown={(event) => go(event, props.onPrefs)}>Ajustes del espacio</button>
@@ -1472,9 +1721,29 @@ function CreateGlyph({ tone, children }: { tone: string; children: ReactNode }) 
   return <span className={`mark ${tone}`}>{children}</span>;
 }
 
-function CreateMenu({ onMessage, onChannel, onHuddle, onCanvas, onList, onFlow, onInvite }: { onMessage: () => void; onChannel: () => void; onHuddle: () => void; onCanvas: () => void; onList: () => void; onFlow: () => void; onInvite: () => void }) {
+function CreateMenu({
+  menuRef,
+  style,
+  onMessage,
+  onChannel,
+  onHuddle,
+  onCanvas,
+  onList,
+  onFlow,
+  onInvite,
+}: {
+  menuRef?: RefObject<HTMLDivElement | null>;
+  style?: CSSProperties;
+  onMessage: () => void;
+  onChannel: () => void;
+  onHuddle: () => void;
+  onCanvas: () => void;
+  onList: () => void;
+  onFlow: () => void;
+  onInvite: () => void;
+}) {
   return (
-    <div className="create-menu" onMouseDown={(event) => event.stopPropagation()}>
+    <div className="create-menu" ref={menuRef} style={style} onMouseDown={(event) => event.stopPropagation()}>
       <h2>Crear</h2>
       <button type="button" onClick={onMessage}>
         <CreateGlyph tone="msg"><IconCompose size={18} /></CreateGlyph>
@@ -1569,7 +1838,13 @@ function Conversation(props: {
       <header className="channel-head">
         <div className="channel-head-top">
           <button className="header-name" type="button" onClick={(event) => props.onHeaderMenu(event.clientX, event.clientY)}>
-            {channel.kind === "channel" ? <span className="header-hash">{channel.private ? <IconLock size={16} /> : <IconHash size={16} />}</span> : null}
+            {channel.kind === "channel" ? (
+              <span className={`header-hash${channel.id === "c-fichajes" || channel.name === "fichajes" ? " clock" : ""}`}>
+                {channel.id === "c-fichajes" || channel.name === "fichajes"
+                  ? <IconClock size={16} />
+                  : channel.private ? <IconLock size={16} /> : <IconHash size={16} />}
+              </span>
+            ) : null}
             {channel.kind === "channel" ? channel.name : titleOf(channel, state.users, me.id)}
             <span className="caret">▾</span>
           </button>
@@ -1628,7 +1903,11 @@ function Conversation(props: {
       <div className="messages" ref={listRef}>
         {messages.length === 0 && (
           <div className="channel-welcome">
-            <div className="channel-welcome-icon">{channel.kind === "channel" ? <IconHash size={28} /> : <IconAt size={28} />}</div>
+            <div className="channel-welcome-icon">
+              {channel.id === "c-fichajes" || channel.name === "fichajes"
+                ? <IconClock size={28} />
+                : channel.kind === "channel" ? <IconHash size={28} /> : <IconAt size={28} />}
+            </div>
             <h2>Todo el mundo forma parte de {titleOf(channel, state.users, me.id)}</h2>
             <p>{channel.description || channel.topic || "Este es el inicio de la conversación. Escribe el primer mensaje o invita al equipo."}</p>
             <div className="welcome-cards">
@@ -1951,7 +2230,7 @@ function Preferences({ prefs, onChange }: { prefs: Prefs; onChange: (prefs: Pref
       <label className="member"><input type="checkbox" checked={prefs.compact} onChange={(e) => onChange({ ...prefs, compact: e.target.checked })} /> Densidad compacta</label>
       <label className="member"><input type="checkbox" checked={prefs.notify} onChange={(e) => onChange({ ...prefs, notify: e.target.checked })} /> Notificaciones de escritorio</label>
       <label className="member"><input type="checkbox" checked={prefs.labels} onChange={(e) => onChange({ ...prefs, labels: e.target.checked })} /> Iconos con texto en la barra</label>
-      <p className="lead">Comandos: /vm, /firmar, /firmas, /rename, /topic, /desc, /status, /me, /shrug, /remind 30m texto, /invitar Nombre.</p>
+      <p className="lead">Comandos: /vm, /entrar, /salir, /horas, /firmar, /firmas, /rename, /topic, /desc, /status, /me, /shrug, /remind 30m texto, /invitar Nombre.</p>
     </section>
   );
 }
@@ -2064,19 +2343,63 @@ function NewMessage({ users, onClose, onStart }: { users: User[]; onClose: () =>
   );
 }
 
-function ProfileModal({ user, onClose, onSave }: { user: User; onClose: () => void; onSave: (patch: { name: string; title: string; status: string; statusEmoji: string }) => void }) {
+function ProfileModal({
+  user,
+  people,
+  onClose,
+  onSave,
+}: {
+  user: User;
+  people: User[];
+  onClose: () => void;
+  onSave: (patch: {
+    name: string;
+    title: string;
+    status: string;
+    statusEmoji: string;
+    birthday: string;
+    hireDate: string;
+    coverUserId: string | null;
+  }) => void;
+}) {
   const [name, setName] = useState(user.name);
   const [title, setTitle] = useState(user.title);
   const [status, setStatus] = useState(user.status);
   const [statusEmoji, setEmoji] = useState(user.statusEmoji || "💬");
+  const [birthday, setBirthday] = useState(user.birthday || "");
+  const [hireDate, setHireDate] = useState(user.hireDate || "");
+  const [coverUserId, setCover] = useState(user.coverUserId || "");
   return (
     <div className="modal-back" onMouseDown={onClose}>
-      <form className="modal" onMouseDown={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onSave({ name, title, status, statusEmoji }); }}>
+      <form
+        className="modal"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({
+            name,
+            title,
+            status,
+            statusEmoji,
+            birthday,
+            hireDate,
+            coverUserId: coverUserId || null,
+          });
+        }}
+      >
         <h2>Tu perfil</h2>
         <label className="field">Nombre<input value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field">Puesto<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field">Estado<input value={status} onChange={(e) => setStatus(e.target.value)} placeholder="En una reunión" /></label>
         <div className="field">Emoji de estado<div className="colors">{["💬", "🗓️", "🏠", "🌴", "🤒", "🎧"].map((emoji) => <button key={emoji} type="button" className={emoji === statusEmoji ? "on" : ""} onClick={() => setEmoji(emoji)}>{emoji}</button>)}</div></div>
+        <label className="field">Cumpleaños<input type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(birthday) ? birthday : ""} onChange={(e) => setBirthday(e.target.value)} /></label>
+        <label className="field">Aniversario en Finext<input type="date" value={hireDate} onChange={(e) => setHireDate(e.target.value)} /></label>
+        <label className="field">Quién te cubre
+          <select value={coverUserId} onChange={(e) => setCover(e.target.value)}>
+            <option value="">Sin cobertura</option>
+            {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+          </select>
+        </label>
         <div className="modal-actions"><button className="ghost-btn" type="button" onClick={onClose}>Cancelar</button><button className="primary-btn" type="submit">Guardar</button></div>
       </form>
     </div>
@@ -2089,7 +2412,7 @@ function Help({ onClose }: { onClose: () => void }) {
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Atajos y comandos</h2>
         <p>Ctrl+K buscar · Ctrl+Mayús+D barra lateral · Ctrl+/ esta ayuda · Esc cierra paneles · Enter envía · Mayús+Enter salto de línea.</p>
-        <p>/vm · mensaje de voz · /firmar · /firmas · /rename nombre · /topic texto · /desc texto · /status texto · /me texto · /shrug · /remind 30m texto · /invitar Nombre</p>
+        <p>/vm · /entrar · /salir · /horas [@persona] · /firmar · /firmas · /rename · /topic · /desc · /status · /me · /shrug · /remind 30m texto · /invitar Nombre</p>
         <p>/gdoc título · /gsheet título · /gmeet título · /gevento título · /gtarea título</p>
         <div className="modal-actions"><button className="primary-btn" type="button" onClick={onClose}>Cerrar</button></div>
       </div>

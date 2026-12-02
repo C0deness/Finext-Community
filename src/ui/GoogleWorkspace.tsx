@@ -18,11 +18,44 @@ type Card = { kind: string; title: string; subtitle: string; url: string };
 const GOOGLE_HOME: Record<GoogleAppId, string> = {
   calendar: "https://calendar.google.com/calendar/u/0/r",
   drive: "https://drive.google.com/drive/u/0/my-drive",
-  docs: "https://docs.google.com/document/u/0/",
-  sheets: "https://docs.google.com/spreadsheets/u/0/",
-  meet: "https://meet.google.com/",
-  tasks: "https://tasks.google.com/tasks/",
+  docs: "https://docs.google.com/document/u/0/?usp=docs_home",
+  sheets: "https://docs.google.com/spreadsheets/u/0/?usp=sheets_home",
+  meet: "https://meet.google.com/landing",
+  tasks: "https://tasks.google.com/embed/?origin=https://calendar.google.com&fullWidth=1",
 };
+
+/** Solo acepta URLs del producto Google correcto (evita que Drive/Docs hereden Calendar). */
+function urlBelongsToApp(id: GoogleAppId, url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+  if (host === "accounts.google.com") return false;
+  switch (id) {
+    case "calendar":
+      return host === "calendar.google.com";
+    case "drive":
+      return host === "drive.google.com";
+    case "docs":
+      return (host === "docs.google.com" || host === "document.google.com")
+        && path.includes("/document")
+        && !path.includes("/spreadsheets");
+    case "sheets":
+      return (host === "docs.google.com" || host === "sheets.google.com")
+        && (path.includes("/spreadsheets") || path.includes("/sheets"));
+    case "meet":
+      return host === "meet.google.com";
+    case "tasks":
+      return host === "tasks.google.com";
+    default:
+      return false;
+  }
+}
 
 export function useGoogle(profileId: string, notify: boolean) {
   const [status, setStatus] = useState<GoogleStatus>({ configured: false, connected: false });
@@ -159,11 +192,22 @@ function Directory({ google, onOpen }: { google: GoogleApi; onOpen: (id: GoogleA
 
 function rememberedUrl(id: GoogleAppId) {
   const saved = localStorage.getItem(`finext-google-url:${id}`) || "";
-  if (/^https:\/\/([a-z0-9-]+\.)?google\.com\//.test(saved) && !saved.includes("accounts.google.com")) return saved;
+  if (saved && urlBelongsToApp(id, saved)) return saved;
+  if (saved) localStorage.removeItem(`finext-google-url:${id}`);
   return GOOGLE_HOME[id];
 }
 
+function clearWrongGoogleMemories() {
+  for (const app of GOOGLE_APPS) {
+    const saved = localStorage.getItem(`finext-google-url:${app.id}`) || "";
+    if (saved && !urlBelongsToApp(app.id, saved)) {
+      localStorage.removeItem(`finext-google-url:${app.id}`);
+    }
+  }
+}
+
 function AppHome({ id, google, onShare }: { id: GoogleAppId; google: GoogleApi; onShare: (text: string) => void }) {
+  useEffect(() => { clearWrongGoogleMemories(); }, [id]);
   return (
     <section className="g-home g-home-fill">
       {google.status.error && <p className="g-error" style={{ margin: 0, padding: "6px 12px" }}>{google.status.error}</p>}
@@ -280,8 +324,27 @@ function GoogleFrame({
       setTitle(data.title);
       setBack(data.back);
       setForward(data.forward);
+      const cookieMismatch = /accounts\.google\.com\/CookieMismatch/i.test(data.url);
       const blocked = /signin\/rejected|accounts\.google\.com\/info\/|answer\/7675428|navegador no admitido|unsupported.?browser/i.test(data.url)
         || /accounts\.google\.com\/.*(ServiceLogin|signin\/chrome|lifecycle\/errors)/i.test(data.url);
+      if (cookieMismatch) {
+        localStorage.removeItem(`finext-google-url:${id}`);
+        setGateError("Sesión de Google inconsistente. Reimportando cookies desde Chrome…");
+        void window.finext?.google.importChromeSession().then((result) => {
+          if (result?.ok) {
+            setGateError("");
+            setSrc(GOOGLE_HOME[id]);
+            setTicket((value) => value + 1);
+            void embed.load(GOOGLE_HOME[id], "google");
+            return;
+          }
+          localStorage.removeItem("finext-google-signed-in-v3");
+          setReady(false);
+          setGateError(result?.error || "CookieMismatch: vuelve a iniciar sesión en la ventana Finext de Chrome.");
+          void embed.hide("google");
+        });
+        return;
+      }
       if (blocked) {
         localStorage.removeItem("finext-google-signed-in-v3");
         setReady(false);
@@ -289,7 +352,8 @@ function GoogleFrame({
         void embed.hide("google");
         return;
       }
-      if (/^https:\/\/([a-z0-9-]+\.)?google\.com\//.test(data.url) && !data.url.includes("accounts.google.com")) {
+      // Solo memoriza si la URL es del producto abierto (no Calendar en Drive/Docs).
+      if (urlBelongsToApp(id, data.url)) {
         localStorage.setItem(`finext-google-url:${id}`, data.url);
         localStorage.setItem("finext-google-signed-in-v3", "1");
       }
@@ -304,11 +368,18 @@ function GoogleFrame({
       void embed.bounds({ name: "google", x: rect.x, y: rect.y, width: rect.width, height: rect.height });
     };
     const rect = holeRef.current?.getBoundingClientRect();
+    const targetUrl = urlBelongsToApp(id, src) ? src : GOOGLE_HOME[id];
     void embed.show({
       name: "google",
-      url: src,
+      url: targetUrl,
       bounds: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : undefined,
-    }).then(apply);
+    }).then((state) => {
+      apply(state);
+      // Fuerza navegación al producto correcto aunque el BrowserView compartido siguiera en Calendar.
+      if (!urlBelongsToApp(id, state?.url || "")) {
+        void embed.load(targetUrl, "google");
+      }
+    });
     const off = embed.onNav(apply);
     const observer = new ResizeObserver(place);
     if (holeRef.current) observer.observe(holeRef.current);
@@ -357,9 +428,10 @@ function GoogleFrame({
       frameRef={holeRef}
       onShare={onShare}
       onNavigate={(next) => {
-        setSrc(next);
+        const safe = urlBelongsToApp(id, next) ? next : GOOGLE_HOME[id];
+        setSrc(safe);
         setTicket((value) => value + 1);
-        void window.finext?.embed.load(next, "google");
+        void window.finext?.embed.load(safe, "google");
       }}
       extras={(
         <>

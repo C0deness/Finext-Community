@@ -45,7 +45,7 @@ export function TopBar(props: Props) {
         <button type="button" className="topbar-nav" title="Ayuda" onClick={props.onHelp} aria-label="Ayuda">
           <IconHelp size={18} />
         </button>
-        <button type="button" className="topbar-profile" onClick={props.onProfile} title="Tu perfil">
+        <button type="button" className="topbar-profile" onClick={props.onProfile} title="Tu perfil" aria-label="Tu perfil">
           {props.profile}
         </button>
       </div>

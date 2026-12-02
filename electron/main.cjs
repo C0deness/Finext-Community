@@ -7,11 +7,25 @@ const { fetchFinextStaff, loginFinext } = require("./finext-users.cjs");
 const { importGoogleSessionFromChrome, openGoogleLoginInChrome, waitAndImportGoogleSession } = require("./chrome-session.cjs");
 
 const isDev = process.env.FINEEXT_DEV === "1";
-const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+function chromeUa() {
+  const ver = String(process.versions.chrome || "130.0.0.0");
+  const major = ver.split(".")[0] || "130";
+  return {
+    ua: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${ver} Safari/537.36`,
+    major,
+    ver,
+  };
+}
+const CHROME = chromeUa();
+const CHROME_UA = CHROME.ua;
 
 app.userAgentFallback = CHROME_UA;
 app.commandLine.appendSwitch("disable-blink-features", "AutomationControlled");
-app.commandLine.appendSwitch("disable-features", "WebAuthentication,DialMediaRouteProvider");
+// Evita CookieMismatch de Google: CHIPS / third-party cookie phaseout rompe el SSO entre accounts.* y *.google.com.
+app.commandLine.appendSwitch(
+  "disable-features",
+  "WebAuthentication,DialMediaRouteProvider,ThirdPartyCookiePhaseout,TrackingProtection3pcd,PartitionedCookies,ThirdPartyStoragePartitioning",
+);
 
 function brandIcon() {
   const candidates = [
@@ -100,14 +114,19 @@ function prepareEmbeddedSession(partition) {
   embedded.setUserAgent(CHROME_UA);
   allowAppMedia(embedded);
   embedded.webRequest.onBeforeSendHeaders({ urls: ["*://*/*"] }, (details, callback) => {
-    details.requestHeaders["User-Agent"] = CHROME_UA;
-    for (const key of Object.keys(details.requestHeaders)) {
-      const name = key.toLowerCase();
-      if (name === "sec-ch-ua") details.requestHeaders[key] = '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"';
-      if (name === "sec-ch-ua-mobile") details.requestHeaders[key] = "?0";
-      if (name === "sec-ch-ua-platform") details.requestHeaders[key] = '"Windows"';
+    const headers = { ...details.requestHeaders };
+    headers["User-Agent"] = CHROME_UA;
+    // No tocar cabeceras en dominios de auth de Google: Set-Cookie/__Host-* son sensibles.
+    const isGoogleAuth = /accounts\.google\.com|myaccount\.google\.com|accounts\.youtube\.com/i.test(details.url || "");
+    if (!isGoogleAuth) {
+      for (const key of Object.keys(headers)) {
+        const name = key.toLowerCase();
+        if (name === "sec-ch-ua") headers[key] = `"Google Chrome";v="${CHROME.major}", "Chromium";v="${CHROME.major}", "Not_A Brand";v="24"`;
+        if (name === "sec-ch-ua-mobile") headers[key] = "?0";
+        if (name === "sec-ch-ua-platform") headers[key] = '"Windows"';
+      }
     }
-    callback({ requestHeaders: details.requestHeaders });
+    callback({ requestHeaders: headers });
   });
 }
 
@@ -122,10 +141,63 @@ const EMBED_PARTITIONS = {
 const embedViews = new Map();
 let embedHost = null;
 let activeEmbed = "google";
+const lastEmbedUrl = new Map();
+const cookieMismatchBusy = new Set();
+let lastGoogleCookieRefresh = 0;
+
+async function refreshGoogleCookiesIfNeeded(force = false) {
+  const now = Date.now();
+  if (!force && now - lastGoogleCookieRefresh < 45_000) return null;
+  try {
+    const result = await importGoogleSessionFromChrome();
+    if (result?.ok) lastGoogleCookieRefresh = now;
+    return result;
+  } catch {
+    return null;
+  }
+}
 
 function normalizeEmbed(name) {
   if (name && EMBED_PARTITIONS[name]) return name;
   return "google";
+}
+
+function isCookieMismatchUrl(url) {
+  return /accounts\.google\.com\/CookieMismatch/i.test(String(url || ""));
+}
+
+function safeGoogleRecoveryUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (parsed.protocol !== "https:") throw new Error("bad");
+    if (/accounts\.google\.com/i.test(parsed.hostname)) throw new Error("auth");
+    if (!/(^|\.)google\.[a-z.]+$/i.test(parsed.hostname) && !/(^|\.)youtube\.com$/i.test(parsed.hostname)) throw new Error("host");
+    return parsed.toString();
+  } catch {
+    return "https://calendar.google.com/calendar/u/0/r";
+  }
+}
+
+async function recoverGoogleCookieMismatch(view, fallbackUrl) {
+  if (!view || view.webContents.isDestroyed()) return;
+  if (cookieMismatchBusy.has("google")) return;
+  cookieMismatchBusy.add("google");
+  try {
+    const target = safeGoogleRecoveryUrl(fallbackUrl || lastEmbedUrl.get("google"));
+    const result = await refreshGoogleCookiesIfNeeded(true);
+    if (result?.ok) {
+      if (!view.webContents.isDestroyed()) view.webContents.loadURL(target);
+      return;
+    }
+    await session.fromPartition("persist:finext-google").clearStorageData({ storages: ["cookies"] }).catch(() => {});
+    if (!view.webContents.isDestroyed()) {
+      view.webContents.loadURL(target);
+    }
+  } catch {
+    /* ignore */
+  } finally {
+    cookieMismatchBusy.delete("google");
+  }
 }
 
 function embedState(name = activeEmbed) {
@@ -163,9 +235,20 @@ function ensureEmbed(name) {
     return { action: "deny" };
   });
   const sync = () => publishEmbed(key);
-  view.webContents.on("did-navigate", sync);
+  view.webContents.on("did-navigate", (_event, url) => {
+    sync();
+    if (key === "google" && isCookieMismatchUrl(url)) {
+      void recoverGoogleCookieMismatch(view, lastEmbedUrl.get("google"));
+    }
+  });
   view.webContents.on("did-navigate-in-page", sync);
-  view.webContents.on("did-stop-loading", sync);
+  view.webContents.on("did-stop-loading", () => {
+    sync();
+    if (key === "google") {
+      const url = view.webContents.isDestroyed() ? "" : view.webContents.getURL();
+      if (isCookieMismatchUrl(url)) void recoverGoogleCookieMismatch(view, lastEmbedUrl.get("google"));
+    }
+  });
   view.webContents.on("page-title-updated", sync);
   embedViews.set(key, view);
   return view;
@@ -211,7 +294,7 @@ app.whenReady().then(async () => {
   prepareEmbeddedSession("persist:finext-drawio");
   const dataDir = path.join(app.getPath("userData"), "finext-community");
   fs.mkdirSync(dataDir, { recursive: true });
-  const googleReset = path.join(dataDir, "google-embed-v2");
+  const googleReset = path.join(dataDir, "google-embed-v3");
   if (!fs.existsSync(googleReset)) {
     await session.fromPartition("persist:finext-google").clearStorageData();
     fs.writeFileSync(googleReset, "1");
@@ -333,13 +416,27 @@ app.whenReady().then(async () => {
     if (typeof channelId === "string" && channelId) createWindow(channelId);
   });
 
-  ipcMain.handle("embed:show", (event, payload) => {
+  ipcMain.handle("embed:show", async (event, payload) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const name = normalizeEmbed(payload?.name);
     if (!win || !payload?.url) return embedState(name);
     const view = placeEmbed(win, name, payload.bounds || {});
-    const current = view.webContents.getURL();
-    if (current !== payload.url) view.webContents.loadURL(String(payload.url));
+    let nextUrl = String(payload.url);
+    if (name === "google" && isCookieMismatchUrl(nextUrl)) {
+      nextUrl = safeGoogleRecoveryUrl(lastEmbedUrl.get("google"));
+    }
+    if (name === "google") lastEmbedUrl.set("google", nextUrl);
+    // Refresca cookies de Chrome Finext antes de abrir el producto (evita CookieMismatch por sesión rota).
+    if (name === "google") await refreshGoogleCookiesIfNeeded(false);
+    const current = view.webContents.getURL() || "";
+    if (isCookieMismatchUrl(current)) {
+      view.webContents.loadURL(nextUrl);
+      return embedState(name);
+    }
+    // Siempre recarga si el destino no coincide (p. ej. Calendar vs Drive en el mismo BrowserView).
+    const same = current === nextUrl
+      || (current && nextUrl && current.replace(/\/$/, "") === nextUrl.replace(/\/$/, ""));
+    if (!same) view.webContents.loadURL(nextUrl);
     return embedState(name);
   });
   ipcMain.handle("embed:bounds", (event, payload) => {
@@ -370,10 +467,17 @@ app.whenReady().then(async () => {
   ipcMain.handle("embed:reload", (_event, payload) => {
     embedViews.get(normalizeEmbed(payload?.name || activeEmbed))?.webContents.reload();
   });
-  ipcMain.handle("embed:load", (_event, payload) => {
-    const view = embedViews.get(normalizeEmbed(payload?.name || activeEmbed));
-    const url = typeof payload === "string" ? payload : payload?.url;
-    if (view && /^https?:\/\//i.test(url || "")) view.webContents.loadURL(url);
+  ipcMain.handle("embed:load", async (_event, payload) => {
+    const name = normalizeEmbed(typeof payload === "string" ? activeEmbed : payload?.name || activeEmbed);
+    const view = embedViews.get(name);
+    let url = typeof payload === "string" ? payload : payload?.url;
+    if (!view || !/^https?:\/\//i.test(url || "")) return;
+    if (name === "google" && isCookieMismatchUrl(url)) url = safeGoogleRecoveryUrl(lastEmbedUrl.get("google"));
+    if (name === "google") {
+      lastEmbedUrl.set("google", url);
+      await refreshGoogleCookiesIfNeeded(false);
+    }
+    view.webContents.loadURL(url);
   });
   ipcMain.handle("embed:state", (_event, payload) => embedState(payload?.name || activeEmbed));
 

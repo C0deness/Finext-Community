@@ -327,22 +327,55 @@ function hasGoogleAuth(cookies) {
   });
 }
 
+function mapSameSite(raw, { forceCrossSite = false } = {}) {
+  const value = String(raw || "").toLowerCase();
+  if (forceCrossSite) return "no_restriction";
+  if (value === "none" || value === "no_restriction") return "no_restriction";
+  if (value === "lax") return "lax";
+  if (value === "strict") return "strict";
+  if (value === "unspecified" || value === "extended") return "unspecified";
+  return forceCrossSite ? "no_restriction" : "lax";
+}
+
+function isPartitionedCookie(cookie) {
+  const key = cookie && cookie.partitionKey;
+  if (!key) return false;
+  if (typeof key === "string") return key.length > 0;
+  if (typeof key === "object") {
+    return Boolean(key.topLevelSite || key.sourceOrigin || key.hasCrossSiteAncestor != null);
+  }
+  return false;
+}
+
+function isGoogleAuthCookieName(name) {
+  return /^(SID|HSID|SSID|APISID|SAPISID|LSID|ACCOUNT_CHOOSER|OSID|__Host-GAPS)$/i.test(name)
+    || /PSID/i.test(name)
+    || /^__Secure-/i.test(name)
+    || /^__Host-/i.test(name);
+}
+
 async function applyCookiesToElectron(cookies) {
   const googleSession = session.fromPartition("persist:finext-google");
   await googleSession.clearStorageData({ storages: ["cookies"] }).catch(() => {});
 
   let count = 0;
+  let skippedPartitioned = 0;
   for (const cookie of cookies) {
     const name = String(cookie.name || "");
     const value = String(cookie.value || "");
     if (!name || !value) continue;
+    // cookies.set de Electron no conserva CHIPS/partitionKey: importarlos provoca CookieMismatch.
+    if (isPartitionedCookie(cookie)) {
+      skippedPartitioned += 1;
+      continue;
+    }
     const domainRaw = String(cookie.domain || "");
     const domain = domainRaw.replace(/^\./, "") || "google.com";
-    const secure = Boolean(cookie.secure) || name.startsWith("__Secure-") || name.startsWith("__Host-");
     const httpOnly = Boolean(cookie.httpOnly);
     const pathValue = cookie.path || "/";
     const expirationDate = typeof cookie.expires === "number" && cookie.expires > 0 ? cookie.expires : undefined;
-    const sameSite = cookie.sameSite === "None" ? "no_restriction" : cookie.sameSite === "Lax" ? "lax" : cookie.sameSite === "Strict" ? "strict" : undefined;
+    const crossSite = isGoogleAuthCookieName(name) || String(cookie.sameSite || "").toLowerCase() === "none";
+    const sameSite = mapSameSite(cookie.sameSite, { forceCrossSite: crossSite });
 
     const attempts = [];
     if (name.startsWith("__Host-")) {
@@ -354,16 +387,16 @@ async function applyCookiesToElectron(cookies) {
         secure: true,
         httpOnly,
         expirationDate,
-        sameSite: sameSite || "no_restriction",
+        sameSite: sameSite === "lax" ? "no_restriction" : sameSite,
       });
     } else {
       attempts.push({
-        url: `http${secure ? "s" : ""}://${domain}${pathValue}`,
+        url: `https://${domain}${pathValue.startsWith("/") ? pathValue : `/${pathValue}`}`,
         name,
         value,
         domain: domainRaw.startsWith(".") ? domainRaw : `.${domain}`,
         path: pathValue,
-        secure,
+        secure: true,
         httpOnly,
         expirationDate,
         sameSite,
@@ -372,10 +405,12 @@ async function applyCookiesToElectron(cookies) {
         url: `https://${domain}/`,
         name,
         value,
+        domain: `.${domain}`,
         path: "/",
         secure: true,
         httpOnly,
         expirationDate,
+        sameSite,
       });
     }
 
@@ -389,6 +424,8 @@ async function applyCookiesToElectron(cookies) {
       }
     }
   }
+  try { await googleSession.cookies.flushStore(); } catch { /* ignore */ }
+  logBridge("cookies-apply-summary", { count, skippedPartitioned, total: cookies.length });
   return count;
 }
 

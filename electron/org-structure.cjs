@@ -28,6 +28,14 @@ const AREAS = [
         aliases: ["anuncios-grupo"],
       },
       {
+        id: "c-fichajes",
+        name: "fichajes",
+        topic: "Fichajes del equipo · entrada, salida y horas",
+        description: "Canal del bot de Fichajes. Usa /entrar, /salir y /horas.",
+        private: false,
+        aliases: ["attendance", "horarios"],
+      },
+      {
         id: "c-direccion",
         name: "direccion",
         topic: "Comité de dirección",
