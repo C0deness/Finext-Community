@@ -4,10 +4,12 @@ import { collectActivity, mentionsMe } from "./RailPanels";
 import { ModulePage } from "./ModulePage";
 import {
   IconAbsence,
+  IconAnnounce,
   IconBell,
   IconBook,
   IconCheck,
   IconClock,
+  IconDirectory,
   IconGraduate,
   IconLater,
   IconRocket,
@@ -24,7 +26,10 @@ type OpenModule =
   | "releases"
   | "approvals"
   | "learning"
-  | "okrs";
+  | "okrs"
+  | "announcements"
+  | "directory"
+  | "kb";
 
 type Props = {
   state: CommunityState;
@@ -225,9 +230,23 @@ export function DailyDashboard(props: Props) {
   ).length;
 
   const releases = [...(state.releases || [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, 3);
+  const pendingAnnouncements = (state.announcements || []).filter(
+    (row) => row.requireAck && !row.ackUserIds.includes(me.id) && (!row.expiresAt || row.expiresAt >= today),
+  );
 
   const notices = useMemo(() => {
     const items: Notice[] = [];
+    if (pendingAnnouncements.length) {
+      items.push({
+        id: "announcements",
+        tone: "warn",
+        title: `${pendingAnnouncements.length} anuncio${pendingAnnouncements.length > 1 ? "s" : ""} por confirmar`,
+        detail: pendingAnnouncements.slice(0, 2).map((a) => a.title).join(" · "),
+        actionLabel: "Abrir anuncios",
+        onAction: () => props.onOpenModule("announcements"),
+        icon: <IconAnnounce size={16} />,
+      });
+    }
     if (!attendance) {
       items.push({
         id: "clock",
@@ -312,6 +331,7 @@ export function DailyDashboard(props: Props) {
     }
     return items.slice(0, 6);
   }, [
+    pendingAnnouncements,
     attendance,
     dueReminders,
     pendingSigns,
@@ -518,20 +538,20 @@ export function DailyDashboard(props: Props) {
       </div>
 
       <div className="dash-shortcuts">
-        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("tasks")}>
-          <IconTasks size={16} /> Tareas
+        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("announcements")}>
+          <IconAnnounce size={16} /> Anuncios
         </button>
-        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("sign")}>
-          <IconSign size={16} /> Firmas
+        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("directory")}>
+          <IconDirectory size={16} /> Directorio
         </button>
-        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("inbox")}>
-          <IconLater size={16} /> Más tarde
+        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("kb")}>
+          <IconBook size={16} /> Conocimiento
         </button>
         <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("learning")}>
           <IconGraduate size={16} /> Recursos
         </button>
-        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("okrs")}>
-          <IconBook size={16} /> OKR
+        <button type="button" className="dash-shortcut" onClick={() => props.onOpenModule("tasks")}>
+          <IconTasks size={16} /> Tareas
         </button>
         <button type="button" className="dash-shortcut" onClick={() => props.onOpenChannel?.("c-fichajes")}>
           <IconClock size={16} /> Fichajes

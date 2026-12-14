@@ -13,10 +13,12 @@ import { AppMark, GOOGLE_APPS, GoogleSurface, GoogleUnfurls, useGoogle } from ".
 import { OutlookSurface } from "./ui/OutlookWorkspace";
 import { isPartnerApp, PartnerSurface } from "./ui/PartnerApps";
 import { Huddle } from "./ui/Huddle";
+import { VoiceChannelView } from "./ui/VoiceChannelView";
 import { canSeeApprovals, canSeeIncidents } from "./access";
 import {
   IconAbsence,
   IconAdmin,
+  IconAnnounce,
   IconApprove,
   IconAt,
   IconBell,
@@ -68,6 +70,7 @@ import { AdminPanel, ClipsPanel, ListsPanel, WorkflowsPanel } from "./ui/SlackPr
 import {
   AbsencesPanel,
   AccessAdminBlock,
+  AnnouncementsPanel,
   ApprovalsPanel,
   BirthdaysPanel,
   DirectoryPanel,
@@ -250,6 +253,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [inHuddle, setInHuddle] = useState(false);
+  const [voiceMic, setVoiceMic] = useState(true);
   const [dividers, setDividers] = useState<Record<string, number>>({});
   const [jumpId, setJumpId] = useState<string | null>(() => new URLSearchParams(location.hash.replace(/^#/, "")).get("msg"));
   const [inboxTab, setInboxTab] = useState<InboxTab>("activity");
@@ -612,10 +616,22 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     maximizeForEmbed();
   };
 
+  const joinVoice = (id: string) => {
+    setVoiceMic(true);
+    send({ type: "huddle.join", channelId: id });
+    setInHuddle(true);
+  };
+
+  const leaveHuddle = (id = channelId) => {
+    if (id) send({ type: "huddle.leave", channelId: id });
+    setInHuddle(false);
+    setVoiceMic(true);
+  };
+
   const openChannel = (id: string, nextRail?: Rail) => {
-    if (inHuddle && id !== channelId) {
-      send({ type: "huddle.leave", channelId });
-      setInHuddle(false);
+    const next = state.channels.find((item) => item.id === id);
+    if (inHuddle && channelId && channelId !== id) {
+      leaveHuddle(channelId);
     }
     if (id === splitId) setSplitId(channelId && channelId !== id ? channelId : null);
     holdUnread.current = null;
@@ -624,13 +640,18 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     setGoogleView(null);
     restoreAfterEmbed();
     setThreadId(null);
-    const kind = state.channels.find((item) => item.id === id)?.kind;
-    const targetRail = nextRail || (kind === "channel" ? "home" : "dms");
+    const kind = next?.kind;
+    const targetRail = nextRail || (kind === "dm" || kind === "group" ? "dms" : "home");
     setRail(targetRail);
     if (targetRail === "home") setHomeSurface("chat");
+    if (kind === "voice") {
+      joinVoice(id);
+      note(`Entraste a ${next?.displayName || next?.name || "canal de voz"}`);
+    }
   };
 
   const openDashboard = () => {
+    if (inHuddle && channelId) leaveHuddle(channelId);
     hideAllEmbeds();
     setGoogleView(null);
     restoreAfterEmbed();
@@ -1099,10 +1120,11 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           <button type="button" onClick={() => { toggleSidebar(); setMoreOpen(false); }}><IconSidebar size={16} /><b>{sidebarCollapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}</b><span>Ctrl+⇧D</span></button>
           {([
             ["today", "Panel diario", <IconToday size={16} key="today" />],
+            ["announcements", "Anuncios", <IconAnnounce size={16} key="ann" />],
             ["directory", "Directorio", <IconDirectory size={16} key="dir" />],
+            ["kb", "Conocimiento", <IconBook size={16} key="kb" />],
             ["absences", "Ausencias", <IconAbsence size={16} key="abs" />],
             ...(canSeeApprovals(me, state) ? [["approvals", "Decisiones", <IconApprove size={16} key="apr" />] as const] : []),
-            ["kb", "Conocimiento", <IconBook size={16} key="kb" />],
             ["learning", "Recursos Didácticos", <IconGraduate size={16} key="learn" />],
             ...(canSeeIncidents(me, state) ? [["incidents", "Incidencias", <IconBug size={16} key="inc" />] as const] : []),
             ["releases", "Lanzamientos", <IconRocket size={16} key="rel" />],
@@ -1165,6 +1187,9 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onToggleSection={toggleSectionCollapse}
             onMenu={(id, x, y) => setMenu({ id, x, y })}
             onWindow={(id) => { window.finext?.openWindow(id); setMenu(null); }}
+            rooms={rooms}
+            onModule={(id) => openMoreView(id)}
+            activeModule={null}
           />
         )}
         {rail === "inbox" && (
@@ -1194,6 +1219,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         )}
         {rail === "more" && more !== "learning" && <StaticList title={{
           today: "Panel diario",
+          announcements: "Anuncios",
           directory: "Directorio",
           absences: "Ausencias",
           approvals: "Decisiones",
@@ -1232,13 +1258,27 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onOpenModule={(id) => {
               if (id === "inbox") { openInbox("later"); return; }
               if (id === "activity") { openInbox("activity"); return; }
-              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases" || id === "learning" || id === "okrs" || id === "approvals") {
+              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases" || id === "learning" || id === "okrs" || id === "approvals" || id === "announcements" || id === "directory" || id === "kb") {
                 openMoreView(id as MoreView);
               }
             }}
           />
         )}
-        {showChat && channel && (
+        {showChat && channel && channel.kind === "voice" && (
+          <VoiceChannelView
+            state={state}
+            channel={channel}
+            me={me}
+            spaceName={spaceName}
+            participantIds={huddleIds}
+            connected={inHuddle}
+            micOn={voiceMic}
+            onJoin={() => joinVoice(channel.id)}
+            onLeave={() => leaveHuddle(channel.id)}
+            onToggleMic={() => setVoiceMic((on) => !on)}
+          />
+        )}
+        {showChat && channel && channel.kind !== "voice" && (
           <Conversation
             state={state}
             channel={channel}
@@ -1437,14 +1477,29 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onOpenModule={(id) => {
               if (id === "inbox") { openInbox("later"); return; }
               if (id === "activity") { openInbox("activity"); return; }
-              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases" || id === "learning" || id === "okrs" || id === "approvals") {
+              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases" || id === "learning" || id === "okrs" || id === "approvals" || id === "announcements" || id === "directory" || id === "kb") {
                 openMoreView(id as MoreView);
               }
             }}
           />
         )}
+        {rail === "more" && more === "announcements" && (
+          <AnnouncementsPanel
+            state={state}
+            me={me}
+            onSend={(op) => send({ type: "op", op })}
+            onToast={note}
+            onOpenChannel={(id) => openChannel(id)}
+          />
+        )}
         {rail === "more" && more === "directory" && (
-          <DirectoryPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+          <DirectoryPanel
+            state={state}
+            me={me}
+            onSend={(op) => send({ type: "op", op })}
+            onToast={note}
+            onChat={(id) => startChat([id])}
+          />
         )}
         {rail === "more" && more === "absences" && (
           <AbsencesPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
@@ -1453,7 +1508,13 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           <ApprovalsPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
         )}
         {rail === "more" && more === "kb" && (
-          <KnowledgePanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+          <KnowledgePanel
+            state={state}
+            me={me}
+            onSend={(op) => send({ type: "op", op })}
+            onToast={note}
+            onOpenLearning={() => openMoreView("learning")}
+          />
         )}
         {rail === "more" && more === "learning" && (
           <LearningResourcesPanel
@@ -1601,11 +1662,14 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         <Huddle
           me={me}
           channelId={channel.id}
-          channelLabel={titleOf(channel, state.users, me.id)}
+          channelLabel={channel.kind === "voice" ? (channel.displayName || channel.name) : titleOf(channel, state.users, me.id)}
           peers={huddleIds.filter((id) => id !== me.id).map((id) => state.users.find((user) => user.id === id)).filter((user): user is User => Boolean(user))}
           send={send}
           onEvent={onEvent}
-          onLeave={() => setInHuddle(false)}
+          mode={channel.kind === "voice" ? "voice" : "meeting"}
+          chrome={channel.kind !== "voice"}
+          micEnabled={channel.kind === "voice" ? voiceMic : undefined}
+          onLeave={() => leaveHuddle(channel.id)}
         />
       )}
       {searchOpen && (

@@ -28,7 +28,7 @@ export type WorkspaceSummary = {
 
 export type Bookmark = { id: string; title: string; href: string };
 
-export type ChannelKind = "channel" | "dm" | "group";
+export type ChannelKind = "channel" | "dm" | "group" | "voice";
 
 export type Channel = {
   id: string;
@@ -283,6 +283,21 @@ export type KbPage = {
   updatedAt: number;
 };
 
+export type Announcement = {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  /** Si true, el equipo debe pulsar «He leído» */
+  requireAck: boolean;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  ackUserIds: string[];
+  /** YYYY-MM-DD o null */
+  expiresAt: string | null;
+};
+
 export type IncidentStatus = "open" | "in_progress" | "resolved" | "closed";
 export type IncidentPriority = "low" | "medium" | "high" | "critical";
 
@@ -359,6 +374,7 @@ export type CommunityState = {
   absences?: AbsenceRequest[];
   approvals?: ApprovalRequest[];
   kbPages?: KbPage[];
+  announcements?: Announcement[];
   incidents?: Incident[];
   releases?: ReleaseItem[];
   okrs?: OkrItem[];
@@ -463,6 +479,7 @@ export type MoreView =
   | "sign"
   | "today"
   | "directory"
+  | "announcements"
   | "absences"
   | "approvals"
   | "kb"

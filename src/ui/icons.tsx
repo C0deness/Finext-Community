@@ -519,6 +519,13 @@ export const IconBook = (props: IconProps = {}) => (
     <Path d="M5 5.5V21.5" />
   </Icon>
 );
+export const IconAnnounce = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M3 11v2a1 1 0 0 0 1 1h1l7 4V6L5 10H4a1 1 0 0 0-1 1z" />
+    <Path d="M14 8.5c1.2.6 2 1.9 2 3.5s-.8 2.9-2 3.5" />
+    <Path d="M16.5 6.5c2 1.1 3.3 3.1 3.3 5.5s-1.3 4.4-3.3 5.5" />
+  </Icon>
+);
 export const IconGraduate = (props: IconProps = {}) => (
   <Icon {...props}>
     <Path d="M3 10.5 12 5l9 5.5-9 5.5z" />

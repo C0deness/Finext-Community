@@ -17,6 +17,7 @@ import {
 import type {
   AbsenceKind,
   AbsenceRequest,
+  Announcement,
   ApprovalRequest,
   CommunityState,
   Incident,
@@ -27,6 +28,7 @@ import type {
   User,
 } from "../types";
 import { ModuleEmpty, ModulePage } from "./ModulePage";
+import { IconAnnounce, IconBook, IconCheck, IconGraduate } from "./icons";
 
 type SendOp = (op: Record<string, unknown>) => void;
 
@@ -62,54 +64,336 @@ function Denied({ title, text }: { title: string; text: string }) {
 
 export { DailyDashboard as TodayPanel } from "./DailyDashboard";
 
+function areaOfUser(state: CommunityState, userId: string) {
+  return (state.areas || []).find((area) =>
+    state.channels.some((ch) => area.channelIds.includes(ch.id) && ch.memberIds.includes(userId)),
+  ) || null;
+}
+
+function presenceLabel(presence: User["presence"]) {
+  if (presence === "online") return "En línea";
+  if (presence === "away") return "Ausente";
+  return "Desconectado";
+}
+
+export function AnnouncementsPanel(props: {
+  state: CommunityState;
+  me: User;
+  onSend: SendOp;
+  onToast: (msg: string) => void;
+  onOpenChannel?: (id: string) => void;
+}) {
+  const canPublish = isCeo(props.me);
+  const today = new Date().toISOString().slice(0, 10);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [requireAck, setRequireAck] = useState(true);
+  const [pinned, setPinned] = useState(false);
+  const peopleCount = peopleOnly(props.state.users).length || 1;
+
+  const rows = useMemo(() => {
+    return [...(props.state.announcements || [])]
+      .filter((row) => !row.expiresAt || row.expiresAt >= today)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt);
+  }, [props.state.announcements, today]);
+
+  const selected = rows.find((row) => row.id === selectedId) || rows[0] || null;
+  const unreadAck = rows.filter((row) => row.requireAck && !row.ackUserIds.includes(props.me.id)).length;
+
+  const startCompose = () => {
+    setComposing(true);
+    setSelectedId(null);
+    setTitle("");
+    setBody("");
+    setRequireAck(true);
+    setPinned(false);
+  };
+
+  const openRow = (row: Announcement) => {
+    setComposing(false);
+    setSelectedId(row.id);
+  };
+
+  return (
+    <ModulePage
+      className="team-panel"
+      title="Anuncios"
+      lead="Comunicados oficiales del grupo. Los importantes piden confirmación de lectura."
+      crumbs={["Empresa", "Anuncios"]}
+      actions={(
+        <>
+          {unreadAck > 0 && <span className="meta">{unreadAck} sin confirmar</span>}
+          {canPublish && <button className="primary-btn" type="button" onClick={startCompose}>Nuevo anuncio</button>}
+          {props.onOpenChannel && (
+            <button className="ghost-btn" type="button" onClick={() => props.onOpenChannel?.("c-anuncios")}>Ver #anuncios</button>
+          )}
+        </>
+      )}
+    >
+      <div className="team-split">
+        <div className="cards ann-list">
+          {rows.length === 0 && <p className="meta">Todavía no hay anuncios.</p>}
+          {rows.map((row) => {
+            const acked = row.ackUserIds.includes(props.me.id);
+            const active = !composing && selected?.id === row.id;
+            return (
+              <button
+                key={row.id}
+                type="button"
+                className={`card team-card-btn ann-card${active ? " on" : ""}${row.requireAck && !acked ? " needs-ack" : ""}`}
+                onClick={() => openRow(row)}
+              >
+                <div className="ann-card-top">
+                  <strong>{row.title}</strong>
+                  {row.pinned ? <span className="ann-pill">Fijado</span> : null}
+                </div>
+                <div className="meta" style={{ marginTop: 6 }}>
+                  {nameOf(props.state.users, row.createdBy)} · {new Date(row.createdAt).toLocaleDateString("es-ES")}
+                  {row.requireAck ? ` · ${row.ackUserIds.length}/${peopleCount} leídos` : ""}
+                </div>
+                {row.requireAck && !acked && <span className="ann-pending">Pendiente de confirmar</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        <article className="card ann-detail">
+          {composing && canPublish ? (
+            <>
+              <strong>Nuevo anuncio</strong>
+              <label className="field" style={{ marginTop: 12 }}>
+                Título
+                <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Asunto del comunicado" />
+              </label>
+              <label className="field">
+                Contenido
+                <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} placeholder="Texto del anuncio" />
+              </label>
+              <div className="ann-flags">
+                <label><input type="checkbox" checked={requireAck} onChange={(e) => setRequireAck(e.target.checked)} /> Pedir confirmación de lectura</label>
+                <label><input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> Fijar arriba</label>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+                <button
+                  className="primary-btn"
+                  type="button"
+                  disabled={!title.trim() || !body.trim()}
+                  onClick={() => {
+                    props.onSend({ type: "announcement.create", title, body, requireAck, pinned });
+                    props.onToast("Anuncio publicado");
+                    setComposing(false);
+                  }}
+                >
+                  Publicar
+                </button>
+                <button className="ghost-btn" type="button" onClick={() => setComposing(false)}>Cancelar</button>
+              </div>
+            </>
+          ) : selected ? (
+            <>
+              <div className="ann-card-top">
+                <strong>{selected.title}</strong>
+                {selected.pinned ? <span className="ann-pill">Fijado</span> : null}
+              </div>
+              <div className="meta" style={{ marginTop: 8 }}>
+                {nameOf(props.state.users, selected.createdBy)} · {new Date(selected.createdAt).toLocaleString("es-ES")}
+                {selected.requireAck ? ` · ${selected.ackUserIds.length}/${peopleCount} confirmaciones` : ""}
+              </div>
+              <pre className="team-pre">{selected.body}</pre>
+              <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+                {selected.requireAck && !selected.ackUserIds.includes(props.me.id) && (
+                  <button
+                    className="primary-btn"
+                    type="button"
+                    onClick={() => {
+                      props.onSend({ type: "announcement.ack", id: selected.id });
+                      props.onToast("Lectura confirmada");
+                    }}
+                  >
+                    <IconCheck size={14} /> He leído
+                  </button>
+                )}
+                {selected.requireAck && selected.ackUserIds.includes(props.me.id) && (
+                  <span className="ann-acked"><IconCheck size={14} /> Confirmado</span>
+                )}
+                {canPublish && (
+                  <>
+                    <button
+                      className="ghost-btn"
+                      type="button"
+                      onClick={() => {
+                        props.onSend({ type: "announcement.update", id: selected.id, pinned: !selected.pinned });
+                        props.onToast(selected.pinned ? "Anuncio desfijado" : "Anuncio fijado");
+                      }}
+                    >
+                      {selected.pinned ? "Desfijar" : "Fijar"}
+                    </button>
+                    <button
+                      className="ghost-btn danger"
+                      type="button"
+                      onClick={() => {
+                        props.onSend({ type: "announcement.delete", id: selected.id });
+                        setSelectedId(null);
+                        props.onToast("Anuncio eliminado");
+                      }}
+                    >
+                      Eliminar
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <ModuleEmpty
+              title="Sin anuncios"
+              text="Cuando dirección publique un comunicado, aparecerá aquí."
+              icon={<IconAnnounce size={28} />}
+            />
+          )}
+        </article>
+      </div>
+    </ModulePage>
+  );
+}
+
 export function DirectoryPanel(props: {
   state: CommunityState;
   me: User;
   onSend: SendOp;
   onToast: (msg: string) => void;
+  onChat?: (userId: string) => void;
 }) {
   const people = peopleOnly(props.state.users);
   const areas = props.state.areas || [];
   const [selectedId, setSelectedId] = useState(props.me.id);
+  const [query, setQuery] = useState("");
+  const [areaFilter, setAreaFilter] = useState("all");
+  const [presenceFilter, setPresenceFilter] = useState<"all" | "online" | "away" | "offline">("all");
   const selected = people.find((u) => u.id === selectedId) || props.me;
   const canEditCover = isCeo(props.me) || selected.id === props.me.id;
   const today = new Date().toISOString().slice(0, 10);
   const absence = (props.state.absences || []).find((row) =>
     row.userId === selected.id && row.status === "approved" && row.startDate <= today && row.endDate >= today,
   );
+  const selectedArea = areaOfUser(props.state, selected.id);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return people
+      .filter((user) => {
+        if (presenceFilter !== "all" && user.presence !== presenceFilter) return false;
+        if (areaFilter !== "all") {
+          const area = areaOfUser(props.state, user.id);
+          if (!area || area.id !== areaFilter) return false;
+        }
+        if (!q) return true;
+        const hay = `${user.name} ${user.title || ""} ${user.email || ""} ${user.status || ""}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => {
+        const rank = (p: User["presence"]) => (p === "online" ? 0 : p === "away" ? 1 : 2);
+        const byPresence = rank(a.presence) - rank(b.presence);
+        return byPresence || a.name.localeCompare(b.name, "es");
+      });
+  }, [people, query, areaFilter, presenceFilter, props.state]);
+
+  const onlineCount = people.filter((u) => u.presence === "online").length;
 
   return (
-    <ModulePage className="team-panel" title="Directorio" lead="Organigrama vivo: áreas, responsables y quién cubre a quién.">
-      <div className="team-split">
-        <div className="cards">
-          {areas.map((area) => {
-            const lead = area.leadUserId ? props.state.users.find((u) => u.id === area.leadUserId) : null;
-            const members = people.filter((user) =>
-              props.state.channels.some((ch) => area.channelIds.includes(ch.id) && ch.memberIds.includes(user.id)),
+    <ModulePage
+      className="team-panel"
+      title="Directorio"
+      lead="Quién es quién: área, rol, presencia y cobertura."
+      crumbs={["Empresa", "Directorio"]}
+      actions={(
+        <>
+          <span className="meta">{onlineCount} en línea · {people.length} personas</span>
+          <input
+            className="search-input"
+            style={{ maxWidth: 220 }}
+            placeholder="Buscar persona"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </>
+      )}
+    >
+      <div className="dir-toolbar">
+        <select value={areaFilter} onChange={(e) => setAreaFilter(e.target.value)} aria-label="Filtrar por área">
+          <option value="all">Todas las áreas</option>
+          {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+        </select>
+        <div className="dir-presence-filters" role="group" aria-label="Presencia">
+          {([
+            ["all", "Todos"],
+            ["online", "En línea"],
+            ["away", "Ausente"],
+            ["offline", "Fuera"],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={presenceFilter === id ? "ghost-btn on" : "ghost-btn"}
+              onClick={() => setPresenceFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="team-split dir-layout">
+        <div className="dir-people">
+          {filtered.length === 0 && <p className="meta">Nadie coincide con el filtro.</p>}
+          {filtered.map((user) => {
+            const area = areaOfUser(props.state, user.id);
+            const awayNow = (props.state.absences || []).some((row) =>
+              row.userId === user.id && row.status === "approved" && row.startDate <= today && row.endDate >= today,
             );
             return (
-              <article key={area.id} className="card">
-                <strong>{area.name}</strong>
-                <div className="meta" style={{ marginTop: 6 }}>Responsable: {lead?.name || "Sin asignar"}</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
-                  {members.map((user) => (
-                    <button key={user.id} className={user.id === selectedId ? "primary-btn" : "ghost-btn"} type="button" style={{ padding: "4px 8px", fontSize: 12 }} onClick={() => setSelectedId(user.id)}>
-                      {user.name}
-                    </button>
-                  ))}
-                </div>
-              </article>
+              <button
+                key={user.id}
+                type="button"
+                className={`dir-person${user.id === selected.id ? " on" : ""}`}
+                onClick={() => setSelectedId(user.id)}
+              >
+                <span className="dir-avatar" style={{ background: user.color }} aria-hidden>
+                  {(user.name.split(/\s+/)[0] || "?")[0]?.toUpperCase()}
+                  <i className={`presence-dot ${user.presence}`} />
+                </span>
+                <span className="dir-person-copy">
+                  <strong>{user.name}</strong>
+                  <em>{user.title || "Miembro"}{area ? ` · ${area.name}` : ""}</em>
+                  {awayNow ? <span className="dir-away-tag">De vacaciones / baja</span> : null}
+                </span>
+              </button>
             );
           })}
         </div>
-        <article className="card">
-          <strong>{selected.name}</strong>
-          <div className="meta" style={{ marginTop: 6 }}>{selected.title || "Miembro"} · {selected.email || "sin email"}</div>
-          <div className="meta">Tel: {selected.phone || "—"} · TZ: {selected.tz || "—"}</div>
-          <div className="meta" style={{ marginTop: 6 }}>
-            Cumple: {selected.birthday || "—"} · Aniversario: {selected.hireDate || "—"}
-          </div>
-          <div className="meta">Cubre: {nameOf(props.state.users, selected.coverUserId)}{absence ? ` · Ausente hasta ${absence.endDate}` : ""}</div>
+
+        <article className="card dir-detail">
+          <header className="dir-detail-head">
+            <span className="dir-avatar lg" style={{ background: selected.color }} aria-hidden>
+              {(selected.name.split(/\s+/)[0] || "?")[0]?.toUpperCase()}
+              <i className={`presence-dot ${selected.presence}`} />
+            </span>
+            <div>
+              <strong>{selected.name}</strong>
+              <div className="meta">{selected.title || "Miembro"} · {presenceLabel(selected.presence)}</div>
+              {selected.status ? <div className="meta">{selected.statusEmoji ? `${selected.statusEmoji} ` : ""}{selected.status}</div> : null}
+            </div>
+          </header>
+          <dl className="dir-facts">
+            <div><dt>Área</dt><dd>{selectedArea?.name || "Sin área"}</dd></div>
+            <div><dt>Email</dt><dd>{selected.email || "—"}</dd></div>
+            <div><dt>Teléfono</dt><dd>{selected.phone || "—"}</dd></div>
+            <div><dt>Zona horaria</dt><dd>{selected.tz || "—"}</dd></div>
+            <div><dt>Cumpleaños</dt><dd>{selected.birthday || "—"}</dd></div>
+            <div><dt>Aniversario</dt><dd>{selected.hireDate || "—"}</dd></div>
+            <div><dt>Cubre</dt><dd>{nameOf(props.state.users, selected.coverUserId)}{absence ? ` · ausente hasta ${absence.endDate}` : ""}</dd></div>
+          </dl>
           {canEditCover && (
             <label className="field" style={{ marginTop: 12 }}>
               Quién cubre
@@ -124,6 +408,11 @@ export function DirectoryPanel(props: {
                 {people.filter((u) => u.id !== selected.id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </select>
             </label>
+          )}
+          {props.onChat && selected.id !== props.me.id && (
+            <button className="primary-btn" type="button" style={{ marginTop: 14 }} onClick={() => props.onChat?.(selected.id)}>
+              Enviar mensaje
+            </button>
           )}
         </article>
       </div>
@@ -241,92 +530,208 @@ export function ApprovalsPanel(props: {
   );
 }
 
+type KbCategory = "all" | "politica" | "sop" | "faq" | "otro";
+
+function kbCategory(page: KbPage): Exclude<KbCategory, "all"> {
+  const hay = `${page.title} ${(page.tags || []).join(" ")}`.toLowerCase();
+  if (/pol[ií]tica|rgpd|seguridad|norma|compliance|datos/.test(hay)) return "politica";
+  if (/faq|pregunta|dudas|\?/.test(hay)) return "faq";
+  if (/sop|how-?to|flujo|procedimiento|glosario|onboarding|operaci|checklist/.test(hay)) return "sop";
+  return "otro";
+}
+
+const KB_CATEGORY_LABEL: Record<KbCategory, string> = {
+  all: "Todas",
+  politica: "Políticas",
+  sop: "SOP / How-to",
+  faq: "FAQ",
+  otro: "Otras",
+};
+
 export function KnowledgePanel(props: {
   state: CommunityState;
   me: User;
   onSend: SendOp;
   onToast: (msg: string) => void;
+  onOpenLearning?: () => void;
 }) {
   const canEdit = canEditKb(props.me, props.state);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<KbCategory>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [areaId, setAreaId] = useState("");
+  const [tagsText, setTagsText] = useState("");
+
   const pages = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...(props.state.kbPages || [])]
-      .filter((page) => !q || `${page.title} ${page.body} ${page.tags.join(" ")}`.toLowerCase().includes(q))
+      .filter((page) => {
+        if (category !== "all" && kbCategory(page) !== category) return false;
+        if (!q) return true;
+        return `${page.title} ${page.body} ${(page.tags || []).join(" ")}`.toLowerCase().includes(q);
+      })
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [props.state.kbPages, query]);
-  const selected = pages.find((p) => p.id === selectedId) || null;
+  }, [props.state.kbPages, query, category]);
+
+  const selected = pages.find((p) => p.id === selectedId) || pages[0] || null;
 
   const startNew = () => {
     setSelectedId(null);
+    setEditing(true);
     setTitle("");
     setBody("");
     setAreaId("");
+    setTagsText(category === "politica" || category === "sop" || category === "faq" ? category : "");
   };
 
-  const openPage = (page: KbPage) => {
+  const openPage = (page: KbPage, edit = false) => {
     setSelectedId(page.id);
     setTitle(page.title);
     setBody(page.body);
     setAreaId(page.areaId || "");
+    setTagsText((page.tags || []).join(", "));
+    setEditing(edit && canEdit);
   };
+
+  const counts = useMemo(() => {
+    const all = props.state.kbPages || [];
+    return {
+      all: all.length,
+      politica: all.filter((p) => kbCategory(p) === "politica").length,
+      sop: all.filter((p) => kbCategory(p) === "sop").length,
+      faq: all.filter((p) => kbCategory(p) === "faq").length,
+      otro: all.filter((p) => kbCategory(p) === "otro").length,
+    };
+  }, [props.state.kbPages]);
 
   return (
     <ModulePage
       className="team-panel"
       title="Base de conocimiento"
-      lead="Políticas, how-to y onboarding por área. Aquí se busca; el chat no es el archivo."
+      lead="Políticas, SOP y FAQ por área. Lo estable vive aquí; el chat no es el archivo."
+      crumbs={["Empresa", "Conocimiento"]}
       actions={(
         <>
           <input className="search-input" style={{ maxWidth: 220 }} placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {props.onOpenLearning && (
+            <button className="ghost-btn" type="button" onClick={props.onOpenLearning}>
+              <IconGraduate size={14} /> Recursos Didácticos
+            </button>
+          )}
           {canEdit && <button className="primary-btn" type="button" onClick={startNew}>Nueva página</button>}
         </>
+      )}
+      tabs={(
+        <div className="kb-tabs" role="tablist" aria-label="Categorías">
+          {(Object.keys(KB_CATEGORY_LABEL) as KbCategory[]).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={category === id}
+              className={category === id ? "on" : undefined}
+              onClick={() => setCategory(id)}
+            >
+              {KB_CATEGORY_LABEL[id]}
+              <em>{counts[id]}</em>
+            </button>
+          ))}
+        </div>
       )}
     >
       <div className="team-split">
         <div className="cards">
-          {pages.length === 0 && <p className="meta">Aún no hay páginas.</p>}
+          {pages.length === 0 && <p className="meta">Aún no hay páginas en esta categoría.</p>}
           {pages.map((page) => (
-            <button key={page.id} type="button" className={`card team-card-btn${page.id === selectedId ? " on" : ""}`} onClick={() => openPage(page)}>
-              <strong>{page.title}</strong>
-              <div className="meta" style={{ marginTop: 6 }}>Actualizado {new Date(page.updatedAt).toLocaleDateString("es-ES")}</div>
+            <button
+              key={page.id}
+              type="button"
+              className={`card team-card-btn${page.id === selected?.id && !editing ? " on" : ""}${page.id === selectedId && editing ? " on" : ""}`}
+              onClick={() => openPage(page, false)}
+            >
+              <div className="ann-card-top">
+                <strong>{page.title}</strong>
+                <span className="ann-pill soft">{KB_CATEGORY_LABEL[kbCategory(page)]}</span>
+              </div>
+              <div className="meta" style={{ marginTop: 6 }}>
+                Actualizado {new Date(page.updatedAt).toLocaleDateString("es-ES")}
+                {(page.tags || []).length ? ` · ${(page.tags || []).slice(0, 3).join(", ")}` : ""}
+              </div>
             </button>
           ))}
         </div>
         <div className="card">
-          {canEdit ? (
+          {editing && canEdit ? (
             <>
               <label className="field">Título<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-              <label className="field">Área
-                <select value={areaId} onChange={(e) => setAreaId(e.target.value)}>
-                  <option value="">General</option>
-                  {(props.state.areas || []).map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
-                </select>
-              </label>
+              <div className="team-form-row">
+                <label className="field">Área
+                  <select value={areaId} onChange={(e) => setAreaId(e.target.value)}>
+                    <option value="">General</option>
+                    {(props.state.areas || []).map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+                  </select>
+                </label>
+                <label className="field">Etiquetas
+                  <input value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="politica, sop, faq…" />
+                </label>
+              </div>
               <label className="field">Contenido<textarea value={body} onChange={(e) => setBody(e.target.value)} rows={14} placeholder="Markdown simple / texto" /></label>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button className="primary-btn" type="button" disabled={!title.trim()} onClick={() => {
-                  props.onSend({ type: "kb.upsert", id: selectedId || undefined, title, body, areaId: areaId || null });
+                  const tags = tagsText.split(/[,#]/).map((t) => t.trim()).filter(Boolean);
+                  props.onSend({
+                    type: "kb.upsert",
+                    id: selectedId || undefined,
+                    title,
+                    body,
+                    areaId: areaId || null,
+                    tags,
+                  });
                   props.onToast("Página guardada");
+                  setEditing(false);
                 }}>Guardar</button>
+                <button className="ghost-btn" type="button" onClick={() => setEditing(false)}>Cancelar</button>
                 {selectedId && (
                   <button className="ghost-btn danger" type="button" onClick={() => {
                     props.onSend({ type: "kb.delete", id: selectedId });
                     startNew();
+                    setEditing(false);
                     props.onToast("Página eliminada");
                   }}>Eliminar</button>
                 )}
               </div>
             </>
-          ) : (
+          ) : selected ? (
             <>
-              <strong>{selected?.title || "Selecciona una página"}</strong>
-              <pre className="team-pre">{selected?.body || "Solo lectura. Pide a un editor o CEO si necesitas cambios."}</pre>
+              <div className="ann-card-top">
+                <strong>{selected.title}</strong>
+                <span className="ann-pill soft">{KB_CATEGORY_LABEL[kbCategory(selected)]}</span>
+              </div>
+              <div className="meta" style={{ marginTop: 8 }}>
+                {nameOf(props.state.users, selected.updatedBy)} · {new Date(selected.updatedAt).toLocaleString("es-ES")}
+                {(selected.tags || []).length ? ` · ${selected.tags.join(", ")}` : ""}
+              </div>
+              <pre className="team-pre">{selected.body}</pre>
+              {canEdit && (
+                <button className="ghost-btn" type="button" style={{ marginTop: 12 }} onClick={() => openPage(selected, true)}>
+                  Editar página
+                </button>
+              )}
+              {props.onOpenLearning && (
+                <p className="meta" style={{ marginTop: 14 }}>
+                  ¿Prefieres vídeo? Abre <button type="button" className="linkish" onClick={props.onOpenLearning}>Recursos Didácticos</button>.
+                </p>
+              )}
             </>
+          ) : (
+            <ModuleEmpty
+              title="Selecciona una página"
+              text="Políticas, procedimientos y FAQ del grupo viven aquí."
+              icon={<IconBook size={28} />}
+            />
           )}
         </div>
       </div>

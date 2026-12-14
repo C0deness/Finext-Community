@@ -4,7 +4,7 @@ const path = require("path");
 const { WebSocketServer } = require("ws");
 const { fetchFinextStaff } = require("./finext-users.cjs");
 const { ensureBot, ensureOnboarding } = require("./onboarding.cjs");
-const { ensureOrgStructure } = require("./org-structure.cjs");
+const { ensureOrgStructure, ensureVoiceChannels } = require("./org-structure.cjs");
 const {
   ensureAttendanceBot,
   ensureAttendanceChannel,
@@ -107,6 +107,7 @@ function emptyWorkspace(name, memberIds) {
     absences: [],
     approvals: [],
     kbPages: [],
+    announcements: [],
     incidents: [],
     releases: [],
     okrs: [],
@@ -143,6 +144,7 @@ function packState(users, workspaces, activeWorkspaceId) {
     absences: active.absences || [],
     approvals: active.approvals || [],
     kbPages: active.kbPages || [],
+    announcements: active.announcements || [],
     incidents: active.incidents || [],
     releases: active.releases || [],
     okrs: active.okrs || [],
@@ -242,13 +244,14 @@ async function createHub(userDataDir) {
       if (!space.memberIds.includes(id)) space.memberIds.push(id);
     }
     for (const channel of space.channels) {
-      if (channel.kind === "channel" && !channel.private) {
+      if ((channel.kind === "channel" || channel.kind === "voice") && !channel.private) {
         for (const id of staffIds) {
           if (!channel.memberIds.includes(id)) channel.memberIds.push(id);
         }
       }
     }
     ensureOrgStructure(space, users);
+    ensureVoiceChannels(space, users);
     ensureOnboarding(space, users);
     ensureAttendanceChannel(space, users);
   }
@@ -286,6 +289,7 @@ async function createHub(userDataDir) {
     active.absences = state.absences || [];
     active.approvals = state.approvals || [];
     active.kbPages = state.kbPages || [];
+    active.announcements = state.announcements || [];
     active.incidents = state.incidents || [];
     active.releases = state.releases || [];
     active.okrs = state.okrs || [];
@@ -423,6 +427,7 @@ async function createHub(userDataDir) {
       absences: team.absences,
       approvals: team.approvals,
       kbPages: team.kbPages,
+      announcements: team.announcements,
       incidents: team.incidents,
       releases: team.releases,
       okrs: team.okrs,
@@ -477,6 +482,7 @@ async function createHub(userDataDir) {
       current.absences = state.absences || [];
       current.approvals = state.approvals || [];
       current.kbPages = state.kbPages || [];
+      current.announcements = state.announcements || [];
       current.incidents = state.incidents || [];
       current.releases = state.releases || [];
       current.okrs = state.okrs || [];
@@ -502,6 +508,7 @@ async function createHub(userDataDir) {
     state.absences = next.absences || [];
     state.approvals = next.approvals || [];
     state.kbPages = next.kbPages || [];
+    state.announcements = next.announcements || [];
     state.incidents = next.incidents || [];
     state.releases = next.releases || [];
     state.okrs = next.okrs || [];
@@ -523,7 +530,7 @@ async function createHub(userDataDir) {
     user.color = profile.color || user.color;
     if (profile.title) user.title = profile.title;
     for (const channel of state.channels) {
-      if (channel.kind === "channel" && !channel.private && !channel.memberIds.includes(user.id)) {
+      if ((channel.kind === "channel" || channel.kind === "voice") && !channel.private && !channel.memberIds.includes(user.id)) {
         channel.memberIds.push(user.id);
       }
     }
@@ -557,6 +564,7 @@ async function createHub(userDataDir) {
       const name = String(op.name || "").trim().slice(0, 60) || "Nuevo espacio";
       const space = emptyWorkspace(name, state.users.map((user) => user.id));
       ensureOrgStructure(space, state.users);
+      ensureVoiceChannels(space, state.users);
       ensureOnboarding(space, state.users);
       ensureAttendanceChannel(space, state.users);
       ensureTeamCollections(space, state.users);
@@ -673,16 +681,18 @@ async function createHub(userDataDir) {
       const at = Number(op.at);
       state.reads[`${actorId}:${op.channelId}`] = Number.isFinite(at) ? at : Date.now();
     } else if (op.type === "channel.create") {
+      const asVoice = op.kind === "voice" || op.voice === true;
       const name = slug(op.name);
-      if (!name || state.channels.some((item) => item.kind === "channel" && item.name === name)) return;
-      const members = op.private ? [actorId] : state.users.map((user) => user.id);
+      if (!name || state.channels.some((item) => (item.kind === "channel" || item.kind === "voice") && item.name === name)) return;
+      const members = (!asVoice && op.private) ? [actorId] : state.users.map((user) => user.id);
       state.channels.push({
         id: uid("c"),
         name,
+        displayName: asVoice ? String(op.displayName || op.name || name).trim().slice(0, 80) : undefined,
         topic: String(op.topic || "").slice(0, 240),
         description: String(op.description || "").slice(0, 500),
-        kind: "channel",
-        private: Boolean(op.private),
+        kind: asVoice ? "voice" : "channel",
+        private: asVoice ? false : Boolean(op.private),
         memberIds: members,
         starredBy: [],
         bookmarks: [],
@@ -694,11 +704,14 @@ async function createHub(userDataDir) {
       const channel = state.channels.find((item) => item.id === op.id);
       if (!member(channel, actorId)) return;
       if (op.name != null) {
-        if (channel.kind === "channel") {
+        if (channel.kind === "channel" || channel.kind === "voice") {
           const name = slug(op.name);
           if (!name) return;
-          if (state.channels.some((item) => item.kind === "channel" && item.name === name && item.id !== channel.id)) return;
+          if (state.channels.some((item) => (item.kind === "channel" || item.kind === "voice") && item.name === name && item.id !== channel.id)) return;
           channel.name = name;
+          if (channel.kind === "voice" && op.displayName == null) {
+            channel.displayName = String(op.name).trim().slice(0, 80) || channel.displayName;
+          }
         } else {
           const label = String(op.name).trim().slice(0, 80);
           channel.displayName = label || undefined;
@@ -1260,10 +1273,11 @@ async function createHub(userDataDir) {
     for (const space of state._workspaces) {
       space.memberIds = [...new Set([...space.memberIds.filter((id) => ids.includes(id)), ...ids])];
       for (const channel of space.channels) {
-        if (channel.kind === "channel" && !channel.private) {
+        if ((channel.kind === "channel" || channel.kind === "voice") && !channel.private) {
           channel.memberIds = [...new Set([...channel.memberIds.filter((id) => ids.includes(id)), ...ids])];
         }
       }
+      ensureVoiceChannels(space, state.users);
       ensureTeamCollections(space, state.users);
     }
     state.channels = (state._workspaces.find((item) => item.id === state.activeWorkspaceId) || state._workspaces[0]).channels;
@@ -1368,6 +1382,8 @@ async function createHub(userDataDir) {
       else if (msg.type === "huddle.join") {
         const channel = state.channels.find((item) => item.id === msg.channelId);
         if (!member(channel, socket.userId)) return;
+        // Canales de voz privados: solo miembros autorizados.
+        if (channel.kind === "voice" && channel.private && !channel.memberIds.includes(socket.userId)) return;
         if (!rooms.has(channel.id)) rooms.set(channel.id, new Set());
         rooms.get(channel.id).add(socket.userId);
         broadcast({ type: "huddles", rooms: roomSnapshot() });
