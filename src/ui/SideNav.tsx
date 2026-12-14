@@ -72,10 +72,11 @@ function Avatar({ user, small }: { user: User; small?: boolean }) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+  const status = user.presence === "online" ? "En línea" : user.presence === "away" ? "Ausente" : "Desconectado";
   return (
-    <span className={small ? "avatar-sm" : "avatar"} style={{ background: user.color }} aria-hidden>
-      <span className="avatar-initials">{letters}</span>
-      <i className={`presence ${user.presence}`} />
+    <span className={small ? "avatar-sm" : "avatar"} style={{ background: user.color }} title={`${user.name} · ${status}`}>
+      <span className="avatar-initials" aria-hidden>{letters}</span>
+      <i className={`presence ${user.presence || "offline"}`} aria-hidden />
     </span>
   );
 }
@@ -117,7 +118,6 @@ export function ChannelRow(props: {
   active: boolean;
   onOpen: (id: string) => void;
   onMenu: (id: string, x: number, y: number) => void;
-  onSplit: (id: string) => void;
   onWindow: (id: string) => void;
 }) {
   const { channel, state, me, active } = props;
@@ -129,8 +129,7 @@ export function ChannelRow(props: {
       className={["sn-row", active ? "active" : "", count > 0 ? "unread" : ""].filter(Boolean).join(" ")}
       type="button"
       onClick={(event) => {
-        if (event.ctrlKey && event.altKey) props.onSplit(channel.id);
-        else if (event.ctrlKey) props.onWindow(channel.id);
+        if (event.ctrlKey) props.onWindow(channel.id);
         else props.onOpen(channel.id);
       }}
       onContextMenu={(event) => { event.preventDefault(); props.onMenu(channel.id, event.clientX, event.clientY); }}
@@ -183,12 +182,11 @@ type NavProps = {
   collapsedSections: Record<string, boolean>;
   onToggleSection: (id: string) => void;
   onMenu: (id: string, x: number, y: number) => void;
-  onSplit: (id: string) => void;
   onWindow: (id: string) => void;
 };
 
 export function SideNavList(props: NavProps) {
-  const { rail, state, me, activeId, filter, onOpen, onPerson, onCreate, onBrowse, onNewDm, activeApp, onApp, onDirectory, notifyMap, sections, collapsedSections, onToggleSection, onMenu, onSplit, onWindow } = props;
+  const { rail, state, me, activeId, filter, onOpen, onPerson, onCreate, onBrowse, onNewDm, activeApp, onApp, onDirectory, notifyMap, sections, collapsedSections, onToggleSection, onMenu, onWindow } = props;
   const q = filter.trim().toLowerCase();
   const mine = state.channels.filter((channel) => channel.memberIds.includes(me.id));
   const match = (channel: Channel) => titleOf(channel, state.users, me.id).toLowerCase().includes(q) || channel.name.toLowerCase().includes(q);
@@ -198,7 +196,7 @@ export function SideNavList(props: NavProps) {
   const channels = mine.filter((channel) => channel.kind === "channel" && match(channel) && visible(channel) && !placed.has(channel.id));
   const dms = mine.filter((channel) => channel.kind !== "channel" && match(channel));
   const row = (channel: Channel) => (
-    <ChannelRow key={channel.id} channel={channel} state={state} me={me} active={channel.id === activeId} onOpen={onOpen} onMenu={onMenu} onSplit={onSplit} onWindow={onWindow} />
+    <ChannelRow key={channel.id} channel={channel} state={state} me={me} active={channel.id === activeId} onOpen={onOpen} onMenu={onMenu} onWindow={onWindow} />
   );
 
   return (

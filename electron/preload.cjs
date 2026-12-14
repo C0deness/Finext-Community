@@ -52,5 +52,10 @@ contextBridge.exposeInMainWorld("finext", {
       ipcRenderer.on("google:chrome-status", listener);
       return () => ipcRenderer.removeListener("google:chrome-status", listener);
     },
+    onCookieMismatch(callback) {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on("google:cookie-mismatch", listener);
+      return () => ipcRenderer.removeListener("google:cookie-mismatch", listener);
+    },
   },
 });

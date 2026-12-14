@@ -144,16 +144,24 @@ let activeEmbed = "google";
 const lastEmbedUrl = new Map();
 const cookieMismatchBusy = new Set();
 let lastGoogleCookieRefresh = 0;
+let googleMismatchAttempts = 0;
+let lastMismatchAt = 0;
 
 async function refreshGoogleCookiesIfNeeded(force = false) {
   const now = Date.now();
   if (!force && now - lastGoogleCookieRefresh < 45_000) return null;
   try {
-    const result = await importGoogleSessionFromChrome();
+    const result = await importGoogleSessionFromChrome({ force });
     if (result?.ok) lastGoogleCookieRefresh = now;
     return result;
   } catch {
     return null;
+  }
+}
+
+function broadcastGoogle(channel, payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
   }
 }
 
@@ -166,33 +174,78 @@ function isCookieMismatchUrl(url) {
   return /accounts\.google\.com\/CookieMismatch/i.test(String(url || ""));
 }
 
+function preferredGoogleHome(url) {
+  try {
+    const host = new URL(String(url || "")).hostname.toLowerCase();
+    if (host === "mail.google.com" || host === "gmail.google.com") return "https://mail.google.com/mail/u/0/";
+    if (host === "drive.google.com") return "https://drive.google.com/drive/u/0/my-drive";
+    if (host === "docs.google.com") return "https://docs.google.com/document/u/0/?usp=docs_home";
+    if (host === "meet.google.com") return "https://meet.google.com/landing";
+    if (host === "tasks.google.com") return "https://tasks.google.com/embed/?origin=https://calendar.google.com&fullWidth=1";
+  } catch {
+    /* ignore */
+  }
+  return "https://calendar.google.com/calendar/u/0/r";
+}
+
 function safeGoogleRecoveryUrl(url) {
   try {
     const parsed = new URL(String(url || ""));
     if (parsed.protocol !== "https:") throw new Error("bad");
-    if (/accounts\.google\.com/i.test(parsed.hostname)) throw new Error("auth");
+    if (/accounts\.google\.com/i.test(parsed.hostname)) {
+      // CookieMismatch#inbox: el hash venía de Gmail y hay que volver al correo, no a Calendar.
+      if (/inbox|mail|gmail/i.test(`${parsed.hash}${parsed.search}${parsed.pathname}`)) {
+        return "https://mail.google.com/mail/u/0/";
+      }
+      throw new Error("auth");
+    }
     if (!/(^|\.)google\.[a-z.]+$/i.test(parsed.hostname) && !/(^|\.)youtube\.com$/i.test(parsed.hostname)) throw new Error("host");
     return parsed.toString();
   } catch {
-    return "https://calendar.google.com/calendar/u/0/r";
+    return preferredGoogleHome(url);
   }
+}
+
+function gmailBootstrapUrl(continueUrl) {
+  const target = safeGoogleRecoveryUrl(continueUrl);
+  return `https://accounts.google.com/CheckCookie?hl=es&continue=${encodeURIComponent(target)}`;
 }
 
 async function recoverGoogleCookieMismatch(view, fallbackUrl) {
   if (!view || view.webContents.isDestroyed()) return;
   if (cookieMismatchBusy.has("google")) return;
+  const now = Date.now();
+  if (now - lastMismatchAt < 12_000) return;
+  if (googleMismatchAttempts >= 2) {
+    broadcastGoogle("google:cookie-mismatch", {
+      state: "exhausted",
+      url: String(fallbackUrl || lastEmbedUrl.get("google") || ""),
+    });
+    return;
+  }
   cookieMismatchBusy.add("google");
+  lastMismatchAt = now;
+  googleMismatchAttempts += 1;
   try {
     const target = safeGoogleRecoveryUrl(fallbackUrl || lastEmbedUrl.get("google"));
+    lastEmbedUrl.set("google", target);
+    // Congela el webview mientras se reescribe el jar (evita CookieMismatch a mitad de carga).
+    if (!view.webContents.isDestroyed()) view.webContents.loadURL("about:blank");
     const result = await refreshGoogleCookiesIfNeeded(true);
     if (result?.ok) {
-      if (!view.webContents.isDestroyed()) view.webContents.loadURL(target);
+      googleMismatchAttempts = 0;
+      if (!view.webContents.isDestroyed()) {
+        const boot = /mail\.google\.com/i.test(target) ? gmailBootstrapUrl(target) : target;
+        view.webContents.loadURL(boot);
+      }
       return;
     }
-    await session.fromPartition("persist:finext-google").clearStorageData({ storages: ["cookies"] }).catch(() => {});
-    if (!view.webContents.isDestroyed()) {
-      view.webContents.loadURL(target);
-    }
+    // Sin cookies buenas: no dejar el embed en CookieMismatch; avisar a la UI.
+    broadcastGoogle("google:cookie-mismatch", {
+      state: "need-reauth",
+      error: result?.error || "Sesión de Google inconsistente.",
+      url: target,
+    });
   } catch {
     /* ignore */
   } finally {
@@ -239,6 +292,8 @@ function ensureEmbed(name) {
     sync();
     if (key === "google" && isCookieMismatchUrl(url)) {
       void recoverGoogleCookieMismatch(view, lastEmbedUrl.get("google"));
+    } else if (key === "google" && url && !isCookieMismatchUrl(url) && !/^about:/i.test(url)) {
+      googleMismatchAttempts = 0;
     }
   });
   view.webContents.on("did-navigate-in-page", sync);
@@ -294,7 +349,7 @@ app.whenReady().then(async () => {
   prepareEmbeddedSession("persist:finext-drawio");
   const dataDir = path.join(app.getPath("userData"), "finext-community");
   fs.mkdirSync(dataDir, { recursive: true });
-  const googleReset = path.join(dataDir, "google-embed-v3");
+  const googleReset = path.join(dataDir, "google-embed-v4");
   if (!fs.existsSync(googleReset)) {
     await session.fromPartition("persist:finext-google").clearStorageData();
     fs.writeFileSync(googleReset, "1");
@@ -423,13 +478,16 @@ app.whenReady().then(async () => {
     const view = placeEmbed(win, name, payload.bounds || {});
     let nextUrl = String(payload.url);
     if (name === "google" && isCookieMismatchUrl(nextUrl)) {
-      nextUrl = safeGoogleRecoveryUrl(lastEmbedUrl.get("google"));
+      nextUrl = safeGoogleRecoveryUrl(lastEmbedUrl.get("google") || nextUrl);
     }
-    if (name === "google") lastEmbedUrl.set("google", nextUrl);
-    // Refresca cookies de Chrome Finext antes de abrir el producto (evita CookieMismatch por sesión rota).
-    if (name === "google") await refreshGoogleCookiesIfNeeded(false);
+    if (name === "google") {
+      nextUrl = safeGoogleRecoveryUrl(nextUrl);
+      lastEmbedUrl.set("google", nextUrl);
+      const isMail = /mail\.google\.com|gmail\.google\.com/i.test(nextUrl);
+      await refreshGoogleCookiesIfNeeded(isMail);
+    }
     const current = view.webContents.getURL() || "";
-    if (isCookieMismatchUrl(current)) {
+    if (isCookieMismatchUrl(current) || /^about:blank$/i.test(current)) {
       view.webContents.loadURL(nextUrl);
       return embedState(name);
     }
@@ -472,10 +530,12 @@ app.whenReady().then(async () => {
     const view = embedViews.get(name);
     let url = typeof payload === "string" ? payload : payload?.url;
     if (!view || !/^https?:\/\//i.test(url || "")) return;
-    if (name === "google" && isCookieMismatchUrl(url)) url = safeGoogleRecoveryUrl(lastEmbedUrl.get("google"));
+    if (name === "google" && isCookieMismatchUrl(url)) url = safeGoogleRecoveryUrl(lastEmbedUrl.get("google") || url);
     if (name === "google") {
+      url = safeGoogleRecoveryUrl(url);
       lastEmbedUrl.set("google", url);
-      await refreshGoogleCookiesIfNeeded(false);
+      const isMail = /mail\.google\.com|gmail\.google\.com/i.test(url);
+      await refreshGoogleCookiesIfNeeded(isMail);
     }
     view.webContents.loadURL(url);
   });

@@ -124,6 +124,19 @@ export type Attachment = {
 
 export type Reaction = { emoji: string; userIds: string[] };
 
+export type PollOption = {
+  id: string;
+  text: string;
+  voterIds: string[];
+};
+
+export type Poll = {
+  question: string;
+  options: PollOption[];
+  anonymous: boolean;
+  closed: boolean;
+};
+
 export type Message = {
   id: string;
   channelId: string;
@@ -136,6 +149,7 @@ export type Message = {
   reactions: Reaction[];
   attachments: Attachment[];
   pinned: boolean;
+  poll?: Poll | null;
 };
 
 export type TaskStatus = "todo" | "doing" | "done";
@@ -430,6 +444,7 @@ export type FinextBridge = {
     waitChromeSession: () => Promise<{ ok: boolean; count: number; error?: string }>;
     onChromeSession: (callback: (data: { state: string; count?: number; error?: string }) => void) => () => void;
     onChromeStatus: (callback: (data: { state: string; count?: number; error?: string }) => void) => () => void;
+    onCookieMismatch?: (callback: (data: { state: string; error?: string; url?: string }) => void) => () => void;
   };
 };
 
@@ -451,6 +466,7 @@ export type MoreView =
   | "absences"
   | "approvals"
   | "kb"
+  | "learning"
   | "incidents"
   | "releases"
   | "birthdays"

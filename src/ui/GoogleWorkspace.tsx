@@ -17,7 +17,8 @@ type EventItem = { id: string; title: string; start: string };
 type Card = { kind: string; title: string; subtitle: string; url: string };
 
 const GOOGLE_HOME: Record<GoogleAppId, string> = {
-  gmail: "https://mail.google.com/mail/u/0/#inbox",
+  // Sin #inbox: el hash se pegaba a CookieMismatch (#inbox) y rompía la recuperación.
+  gmail: "https://mail.google.com/mail/u/0/",
   calendar: "https://calendar.google.com/calendar/u/0/r",
   drive: "https://drive.google.com/drive/u/0/my-drive",
   docs: "https://docs.google.com/document/u/0/?usp=docs_home",
@@ -25,6 +26,8 @@ const GOOGLE_HOME: Record<GoogleAppId, string> = {
   meet: "https://meet.google.com/landing",
   tasks: "https://tasks.google.com/embed/?origin=https://calendar.google.com&fullWidth=1",
 };
+
+const GOOGLE_SIGNED_KEY = "finext-google-signed-in-v4";
 
 /** Solo acepta URLs del producto Google correcto (evita que Drive/Docs hereden Calendar). */
 function urlBelongsToApp(id: GoogleAppId, url: string): boolean {
@@ -244,7 +247,8 @@ function GoogleFrame({
   onDisconnect?: () => void;
 }) {
   const holeRef = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState(() => localStorage.getItem("finext-google-signed-in-v3") === "1");
+  const mismatchLock = useRef(false);
+  const [ready, setReady] = useState(() => localStorage.getItem(GOOGLE_SIGNED_KEY) === "1");
   const [gateError, setGateError] = useState("");
   const [busy, setBusy] = useState(false);
   const [src, setSrc] = useState(() => rememberedUrl(id));
@@ -255,10 +259,22 @@ function GoogleFrame({
   const [ticket, setTicket] = useState(0);
 
   const activateImportedSession = () => {
-    localStorage.setItem("finext-google-signed-in-v3", "1");
+    localStorage.setItem(GOOGLE_SIGNED_KEY, "1");
+    localStorage.removeItem("finext-google-signed-in-v3");
+    mismatchLock.current = false;
     setSrc(GOOGLE_HOME[id]);
     setReady(true);
     setTicket((value) => value + 1);
+  };
+
+  const forceReauth = (message: string) => {
+    localStorage.removeItem(GOOGLE_SIGNED_KEY);
+    localStorage.removeItem(`finext-google-url:${id}`);
+    mismatchLock.current = false;
+    setReady(false);
+    setBusy(false);
+    setGateError(message);
+    void window.finext?.embed.hide("google");
   };
 
   useEffect(() => {
@@ -280,12 +296,16 @@ function GoogleFrame({
         setGateError("");
       }
     });
+    const offMismatch = window.finext?.google.onCookieMismatch?.((data) => {
+      forceReauth(data?.error || "CookieMismatch: vuelve a iniciar sesión en la ventana Finext de Chrome e importa la sesión.");
+    });
     void window.finext?.google.importChromeSession().then((result) => {
       if (result?.ok && !ready) activateImportedSession();
     });
     return () => {
       offSession?.();
       offStatus?.();
+      offMismatch?.();
     };
   }, [id]);
 
@@ -332,34 +352,22 @@ function GoogleFrame({
       const blocked = /signin\/rejected|accounts\.google\.com\/info\/|answer\/7675428|navegador no admitido|unsupported.?browser/i.test(data.url)
         || /accounts\.google\.com\/.*(ServiceLogin|signin\/chrome|lifecycle\/errors)/i.test(data.url);
       if (cookieMismatch) {
+        // El proceso principal ya recupera; aquí solo evitamos bucles de reimportación.
         localStorage.removeItem(`finext-google-url:${id}`);
-        setGateError("Sesión de Google inconsistente. Reimportando cookies desde Chrome…");
-        void window.finext?.google.importChromeSession().then((result) => {
-          if (result?.ok) {
-            setGateError("");
-            setSrc(GOOGLE_HOME[id]);
-            setTicket((value) => value + 1);
-            void embed.load(GOOGLE_HOME[id], "google");
-            return;
-          }
-          localStorage.removeItem("finext-google-signed-in-v3");
-          setReady(false);
-          setGateError(result?.error || "CookieMismatch: vuelve a iniciar sesión en la ventana Finext de Chrome.");
-          void embed.hide("google");
-        });
+        if (mismatchLock.current) return;
+        mismatchLock.current = true;
+        setGateError("Sesión de Google inconsistente. Reparando cookies desde Chrome Finext…");
         return;
       }
       if (blocked) {
-        localStorage.removeItem("finext-google-signed-in-v3");
-        setReady(false);
-        setGateError("Google sigue pidiendo Chrome. Abre Google en Chrome, inicia sesión y espera a que Finext la detecte.");
-        void embed.hide("google");
+        forceReauth("Google sigue pidiendo Chrome. Abre Google en Chrome Finext, inicia sesión y espera a que Finext la detecte.");
         return;
       }
       // Solo memoriza si la URL es del producto abierto (no Calendar en Drive/Docs).
       if (urlBelongsToApp(id, data.url)) {
+        mismatchLock.current = false;
         localStorage.setItem(`finext-google-url:${id}`, data.url);
-        localStorage.setItem("finext-google-signed-in-v3", "1");
+        localStorage.setItem(GOOGLE_SIGNED_KEY, "1");
       }
     };
     let last = "";
@@ -440,7 +448,7 @@ function GoogleFrame({
       extras={(
         <>
           <button type="button" onClick={() => { void openChromeLogin(); }}>Reimportar sesión Chrome</button>
-          <button type="button" onClick={() => { localStorage.removeItem("finext-google-signed-in-v3"); setReady(false); }}>Cambiar cuenta</button>
+          <button type="button" onClick={() => forceReauth("Elige de nuevo la cuenta en la ventana Finext de Chrome.")}>Cambiar cuenta</button>
           {notifyConnected
             ? <button type="button" onClick={() => onDisconnect?.()}>Desconectar avisos</button>
             : <button type="button" disabled={notifyBusy} onClick={() => onConnect?.()}>Conectar avisos</button>}

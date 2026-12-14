@@ -1,0 +1,8 @@
+version: 1.18.0
+files:
+  - url: Finext-Community-Setup-1.18.0.exe
+    sha512: fAeImp154oqHpa6SV9O0TPuE+WxT1ufsCXpInanUVmjpmotUIp0pglvHL5K4LvAinLTFb3YbpkRsZVKNAXrhFQ==
+    size: 112178547
+path: Finext-Community-Setup-1.18.0.exe
+sha512: fAeImp154oqHpa6SV9O0TPuE+WxT1ufsCXpInanUVmjpmotUIp0pglvHL5K4LvAinLTFb3YbpkRsZVKNAXrhFQ==
+releaseDate: '2026-12-14T13:23:30.190Z'

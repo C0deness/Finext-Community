@@ -26,6 +26,7 @@ import type {
   ReleaseItem,
   User,
 } from "../types";
+import { ModuleEmpty, ModulePage } from "./ModulePage";
 
 type SendOp = (op: Record<string, unknown>) => void;
 
@@ -53,79 +54,13 @@ function daysUntil(md: string) {
 
 function Denied({ title, text }: { title: string; text: string }) {
   return (
-    <section className="panel">
-      <h2>{title}</h2>
-      <p className="lead">{text}</p>
-    </section>
+    <ModulePage title={title} lead="Acceso restringido">
+      <ModuleEmpty title="Sin permiso" text={text} />
+    </ModulePage>
   );
 }
 
-export function TodayPanel(props: {
-  state: CommunityState;
-  me: User;
-  onOpenModule: (id: string) => void;
-  onOpenChannel?: (id: string) => void;
-}) {
-  const attendance = (props.state.attendance || []).find((row) => row.userId === props.me.id && !row.outAt);
-  const reminders = (props.state.reminders || []).filter((row) => row.userId === props.me.id && !row.done).slice(0, 5);
-  const tasks = props.state.tasks.filter((task) => task.assigneeId === props.me.id && task.status !== "done").slice(0, 5);
-  const pendingSigns = (props.state.signatures || []).filter((doc) =>
-    doc.signers.some((s) => (s.userId === props.me.id || s.email === props.me.email) && s.status === "pending"),
-  ).slice(0, 5);
-  const today = new Date().toISOString().slice(0, 10);
-  const away = (props.state.absences || []).filter((row) =>
-    row.status === "approved" && row.startDate <= today && row.endDate >= today,
-  );
-  const releases = (props.state.releases || []).slice(0, 3);
-
-  return (
-    <section className="panel team-panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12 }}>
-        <h2 style={{ flex: 1 }}>Hoy</h2>
-      </header>
-      <p className="lead">Tu centro de mando Finext: fichaje, pendientes y lo que mueve al equipo.</p>
-      <div className="cards team-grid">
-        <article className="card">
-          <strong>Jornada</strong>
-          <p className="meta" style={{ marginTop: 8 }}>{attendance ? `Fichado desde ${new Date(attendance.inAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}` : "Sin fichar ahora"}</p>
-        </article>
-        <article className="card">
-          <strong>Recordatorios</strong>
-          <p className="meta" style={{ marginTop: 8 }}>{reminders.length ? reminders.map((r) => r.text).join(" · ") : "Nada pendiente"}</p>
-          <button className="ghost-btn" type="button" style={{ marginTop: 8 }} onClick={() => props.onOpenModule("inbox")}>Ver más tarde</button>
-        </article>
-        <article className="card">
-          <strong>Firmas</strong>
-          <p className="meta" style={{ marginTop: 8 }}>{pendingSigns.length ? `${pendingSigns.length} por firmar` : "Al día"}</p>
-          <button className="ghost-btn" type="button" style={{ marginTop: 8 }} onClick={() => props.onOpenModule("sign")}>Abrir firmas</button>
-        </article>
-        <article className="card">
-          <strong>Tareas</strong>
-          <ul className="team-list">
-            {tasks.length === 0 && <li className="meta">Sin tareas abiertas</li>}
-            {tasks.map((task) => <li key={task.id}>{task.title}</li>)}
-          </ul>
-          <button className="ghost-btn" type="button" style={{ marginTop: 8 }} onClick={() => props.onOpenModule("tasks")}>Tablero</button>
-        </article>
-        <article className="card">
-          <strong>Ausentes hoy</strong>
-          <p className="meta" style={{ marginTop: 8 }}>
-            {away.length ? away.map((row) => nameOf(props.state.users, row.userId)).join(", ") : "Todo el equipo disponible"}
-          </p>
-          <button className="ghost-btn" type="button" style={{ marginTop: 8 }} onClick={() => props.onOpenModule("absences")}>Ausencias</button>
-        </article>
-        <article className="card">
-          <strong>Últimos lanzamientos</strong>
-          <ul className="team-list">
-            {releases.length === 0 && <li className="meta">Aún no hay releases</li>}
-            {releases.map((rel) => <li key={rel.id}>{rel.title}{rel.version ? ` · ${rel.version}` : ""}</li>)}
-          </ul>
-          <button className="ghost-btn" type="button" style={{ marginTop: 8 }} onClick={() => props.onOpenModule("releases")}>Sala de lanzamientos</button>
-        </article>
-      </div>
-    </section>
-  );
-}
+export { DailyDashboard as TodayPanel } from "./DailyDashboard";
 
 export function DirectoryPanel(props: {
   state: CommunityState;
@@ -144,9 +79,7 @@ export function DirectoryPanel(props: {
   );
 
   return (
-    <section className="panel team-panel">
-      <h2>Directorio</h2>
-      <p className="lead">Organigrama vivo: áreas, responsables y quién cubre a quién.</p>
+    <ModulePage className="team-panel" title="Directorio" lead="Organigrama vivo: áreas, responsables y quién cubre a quién.">
       <div className="team-split">
         <div className="cards">
           {areas.map((area) => {
@@ -194,7 +127,7 @@ export function DirectoryPanel(props: {
           )}
         </article>
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -218,9 +151,7 @@ export function AbsencesPanel(props: {
   };
 
   return (
-    <section className="panel team-panel">
-      <h2>Ausencias y vacaciones</h2>
-      <p className="lead">Pide tiempo libre y ve quién falta. Los responsables de área y CEO aprueban.</p>
+    <ModulePage className="team-panel" title="Ausencias y vacaciones" lead="Pide tiempo libre y ve quién falta. Los responsables de área y CEO aprueban.">
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="team-form-row">
           <label className="field">Tipo
@@ -261,7 +192,7 @@ export function AbsencesPanel(props: {
           );
         })}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -280,9 +211,7 @@ export function ApprovalsPanel(props: {
   const canDecide = canDecideApprovals(props.me, props.state);
 
   return (
-    <section className="panel team-panel">
-      <h2>Decisiones / Aprobaciones</h2>
-      <p className="lead">Cola cerrada para CEO y designados. Contratos, gastos y accesos sin mezclar con Firmas PDF.</p>
+    <ModulePage className="team-panel" title="Decisiones / Aprobaciones" lead="Cola cerrada para CEO y designados. Contratos, gastos y accesos sin mezclar con Firmas PDF.">
       <div className="card" style={{ marginBottom: 16 }}>
         <label className="field">Título<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="¿Aprobamos X?" /></label>
         <label className="field">Detalle<textarea value={detail} onChange={(e) => setDetail(e.target.value)} rows={3} /></label>
@@ -308,7 +237,7 @@ export function ApprovalsPanel(props: {
           </article>
         ))}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -347,13 +276,17 @@ export function KnowledgePanel(props: {
   };
 
   return (
-    <section className="panel team-panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <h2 style={{ flex: 1 }}>Base de conocimiento</h2>
-        <input className="search-input" style={{ maxWidth: 220 }} placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
-        {canEdit && <button className="primary-btn" type="button" onClick={startNew}>Nueva página</button>}
-      </header>
-      <p className="lead">Políticas, how-to y onboarding por área. Aquí se busca; el chat no es el archivo.</p>
+    <ModulePage
+      className="team-panel"
+      title="Base de conocimiento"
+      lead="Políticas, how-to y onboarding por área. Aquí se busca; el chat no es el archivo."
+      actions={(
+        <>
+          <input className="search-input" style={{ maxWidth: 220 }} placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {canEdit && <button className="primary-btn" type="button" onClick={startNew}>Nueva página</button>}
+        </>
+      )}
+    >
       <div className="team-split">
         <div className="cards">
           {pages.length === 0 && <p className="meta">Aún no hay páginas.</p>}
@@ -397,7 +330,7 @@ export function KnowledgePanel(props: {
           )}
         </div>
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -419,9 +352,7 @@ export function IncidentsPanel(props: {
   const defaultAssignee = defaultIncidentAssigneeId(props.state);
 
   return (
-    <section className="panel team-panel">
-      <h2>Incidencias</h2>
-      <p className="lead">Tickets internos IT. Los crea dirección; Informática los resuelve (Pablo Puch por defecto).</p>
+    <ModulePage className="team-panel" title="Incidencias" lead="Tickets internos IT. Los crea dirección; Informática los resuelve (Pablo Puch por defecto).">
       {canCreate && (
         <div className="card" style={{ marginBottom: 16 }}>
           <label className="field">Título<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -469,7 +400,7 @@ export function IncidentsPanel(props: {
           </article>
         ))}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -497,9 +428,7 @@ export function ReleasesPanel(props: {
   const rows = [...(props.state.releases || [])].sort((a, b) => b.createdAt - a.createdAt);
 
   return (
-    <section className="panel team-panel">
-      <h2>Sala de lanzamientos</h2>
-      <p className="lead">Changelog interno: qué evolucionó, en qué entorno y quién. Todo el equipo celebra el progreso.</p>
+    <ModulePage className="team-panel" title="Sala de lanzamientos" lead="Changelog interno: qué evolucionó, en qué entorno y quién. Todo el equipo celebra el progreso.">
       {canPublish && (
         <div className="card" style={{ marginBottom: 16 }}>
           <label className="field">Título<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Finext Community 1.14" /></label>
@@ -526,7 +455,7 @@ export function ReleasesPanel(props: {
           </article>
         ))}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -547,9 +476,7 @@ export function BirthdaysPanel(props: { state: CommunityState }) {
     .slice(0, 40) as { user: User; kind: "cumpleaños" | "aniversario"; md: string; days: number }[];
 
   return (
-    <section className="panel team-panel">
-      <h2>Cumples y aniversarios</h2>
-      <p className="lead">Próximos 30–40 días. El día correspondiente se publica automáticamente en anuncios.</p>
+    <ModulePage className="team-panel" title="Cumples y aniversarios" lead="Próximos 30–40 días. El día correspondiente se publica automáticamente en anuncios.">
       <div className="cards">
         {upcoming.length === 0 && <p className="meta">Añade fecha de cumpleaños o aniversario en tu perfil.</p>}
         {upcoming.map((item) => (
@@ -561,7 +488,7 @@ export function BirthdaysPanel(props: { state: CommunityState }) {
           </article>
         ))}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -605,18 +532,18 @@ export function OkrsPanel(props: {
   const metricMeta = (key?: string | null) => OKR_METRIC_OPTIONS.find((item) => item.key === key);
 
   return (
-    <section className="panel team-panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <h2 style={{ flex: 1 }}>OKR / Metas</h2>
+    <ModulePage
+      className="team-panel"
+      title="OKR / Metas"
+      lead="El porcentaje se calcula solo con datos reales de Finext (operaciones, volumen, colaboradores) y de Community (lanzamientos, firmas, fichajes…)."
+      actions={(
         <span className="meta">
           {metrics?.syncedAt
             ? `Datos ${new Date(metrics.syncedAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`
             : "Sincronizando…"}
         </span>
-      </header>
-      <p className="lead">
-        El porcentaje se calcula solo con datos reales de Finext (operaciones, volumen, colaboradores) y de Community (lanzamientos, firmas, fichajes…).
-      </p>
+      )}
+    >
       {metrics?.error && (
         <p className="meta" style={{ color: "var(--danger)", marginBottom: 12 }}>
           Finext metrics: {metrics.error}. Las metas de Community sí se actualizan; las de panel Finext reintentan cada 5 min.
@@ -720,7 +647,7 @@ export function OkrsPanel(props: {
           );
         })}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 

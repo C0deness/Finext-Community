@@ -47,9 +47,26 @@ function blankMessage(partial) {
     reactions: [],
     attachments: [],
     pinned: false,
+    poll: null,
     createdAt: Date.now(),
     ...partial,
   };
+}
+
+function normalizePollOptions(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const cleaned = [];
+  const seen = new Set();
+  for (const item of list) {
+    const text = String(item || "").trim().slice(0, 120);
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push({ id: uid("po"), text, voterIds: [] });
+    if (cleaned.length >= 10) break;
+  }
+  return cleaned;
 }
 
 function emptyWorkspace(name, memberIds) {
@@ -600,6 +617,37 @@ async function createHub(userDataDir) {
       message.deleted = true;
       message.text = "";
       message.attachments = [];
+      message.poll = null;
+    } else if (op.type === "poll.create") {
+      const channel = state.channels.find((item) => item.id === op.channelId);
+      if (!member(channel, actorId)) return;
+      const question = String(op.question || "").trim().slice(0, 240);
+      const options = normalizePollOptions(op.options);
+      if (!question || options.length < 2) return;
+      const anonymous = Boolean(op.anonymous);
+      state.messages.push(blankMessage({
+        channelId: channel.id,
+        parentId: null,
+        userId: actorId,
+        text: `Encuesta: ${question}`,
+        poll: { question, options, anonymous, closed: false },
+      }));
+    } else if (op.type === "poll.vote") {
+      const message = state.messages.find((item) => item.id === op.messageId && !item.deleted);
+      if (!message?.poll || message.poll.closed) return;
+      const channel = state.channels.find((item) => item.id === message.channelId);
+      if (!member(channel, actorId)) return;
+      const optionId = String(op.optionId || "");
+      const option = message.poll.options.find((item) => item.id === optionId);
+      if (!option) return;
+      for (const item of message.poll.options) {
+        item.voterIds = (item.voterIds || []).filter((id) => id !== actorId);
+      }
+      option.voterIds = [...(option.voterIds || []), actorId];
+    } else if (op.type === "poll.close") {
+      const message = state.messages.find((item) => item.id === op.messageId && !item.deleted);
+      if (!message?.poll || message.userId !== actorId) return;
+      message.poll.closed = true;
     } else if (op.type === "message.react") {
       const message = state.messages.find((item) => item.id === op.id && !item.deleted);
       if (!message) return;
@@ -1044,8 +1092,8 @@ async function createHub(userDataDir) {
         [
           `📄 Te ha enviado «${doc.title}» para firmar.`,
           `Documento privado · solo participantes de la firma.`,
-          `Abre Más → Firmas o escribe /firmas para revisar y firmar.`,
           doc.note ? `Nota: ${doc.note}` : null,
+          `[[sign:${doc.id}]]`,
         ].filter(Boolean).join("\n"),
         preview,
         { includeCreator: false, includeSigners: true },

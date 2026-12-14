@@ -4,9 +4,22 @@ import type { User } from "./types";
 const TOKEN =
   /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|https?:\/\/[^\s<>]+|@[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 .'-]{0,48}|#[a-z0-9-]+)/g;
 
+/** Marcador oculto de solicitud de firma embebido en DMs del bot. */
+export function parseSignRequestId(text: string): string | null {
+  const match = /\[\[sign:([a-zA-Z0-9_-]+)\]\]/.exec(text || "");
+  return match?.[1] || null;
+}
+
+export function stripSignMarker(text: string): string {
+  return String(text || "")
+    .replace(/\[\[sign:[a-zA-Z0-9_-]+\]\]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function renderRich(text: string, users: User[], onChannel?: (name: string) => void, me?: User | null): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const lines = text.split("\n");
+  const lines = stripSignMarker(text).split("\n");
   let inCode = false;
   const codeBuf: string[] = [];
 

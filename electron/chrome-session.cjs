@@ -15,6 +15,9 @@ let watchTimer = null;
 let watchRunning = false;
 let watchTickBusy = false;
 let lastWatchStatus = { state: "idle" };
+let importBusy = null;
+let lastImportAt = 0;
+const IMPORT_COOLDOWN_MS = 8_000;
 
 function finextChromeProfile() {
   return path.join(process.env.LOCALAPPDATA || "", "FinextGoogleChrome");
@@ -314,7 +317,26 @@ async function readCookiesFromRunningChrome() {
 }
 
 function googleCookiesOnly(cookies) {
-  return cookies.filter((cookie) => GOOGLE_HOST.test(String(cookie.domain || "").replace(/^\./, "")));
+  return cookies.filter((cookie) => {
+    const domain = String(cookie.domain || "").replace(/^\./, "");
+    if (!GOOGLE_HOST.test(domain)) return false;
+    const name = String(cookie.name || "");
+    // Ruido analytics: no aporta sesión y ensucia el jar.
+    if (/^(__utm|_ga|_gid|_gcl|_gac)/i.test(name)) return false;
+    return true;
+  });
+}
+
+function dedupeCookies(cookies) {
+  const map = new Map();
+  for (const cookie of cookies) {
+    const name = String(cookie.name || "");
+    const domain = String(cookie.domain || "");
+    const pathValue = String(cookie.path || "/");
+    const key = `${name}|${domain}|${pathValue}|${isPartitionedCookie(cookie) ? "p" : "n"}`;
+    map.set(key, cookie);
+  }
+  return [...map.values()];
 }
 
 function hasGoogleAuth(cookies) {
@@ -429,45 +451,61 @@ async function applyCookiesToElectron(cookies) {
   return count;
 }
 
-async function importGoogleSessionFromChrome() {
+async function importGoogleSessionFromChrome(options = {}) {
+  const force = Boolean(options && options.force);
+  if (importBusy) return importBusy;
+  if (!force && Date.now() - lastImportAt < IMPORT_COOLDOWN_MS && lastWatchStatus.state === "ready") {
+    return { ok: true, count: lastWatchStatus.count || 0, cached: true };
+  }
+
+  importBusy = (async () => {
+    try {
+      await assertFinextChromeRunning();
+    } catch (error) {
+      return {
+        ok: false,
+        count: 0,
+        waiting: true,
+        error: error.message || "La ventana de Chrome de Finext no está abierta.",
+      };
+    }
+
+    let cookies;
+    try {
+      cookies = dedupeCookies(googleCookiesOnly(await readCookiesFromRunningChrome()));
+      logBridge("cookies-read", cookies.length, cookies.map((item) => item.name).slice(0, 30));
+    } catch (error) {
+      logBridge("cookies-error", String(error && error.message || error));
+      return {
+        ok: false,
+        count: 0,
+        waiting: true,
+        error: error.message || "No se pudieron leer las cookies de Chrome.",
+      };
+    }
+
+    if (!hasGoogleAuth(cookies)) {
+      return {
+        ok: false,
+        count: 0,
+        waiting: true,
+        error: "Todavía no hay sesión en la ventana Finext de Chrome.",
+      };
+    }
+
+    const count = await applyCookiesToElectron(cookies);
+    lastImportAt = Date.now();
+    logBridge("cookies-applied", count);
+    if (!count) return { ok: false, count: 0, error: "No se pudieron importar las cookies de Google." };
+    lastWatchStatus = { state: "ready", count, at: lastImportAt };
+    return { ok: true, count };
+  })();
+
   try {
-    await assertFinextChromeRunning();
-  } catch (error) {
-    return {
-      ok: false,
-      count: 0,
-      waiting: true,
-      error: error.message || "La ventana de Chrome de Finext no está abierta.",
-    };
+    return await importBusy;
+  } finally {
+    importBusy = null;
   }
-
-  let cookies;
-  try {
-    cookies = googleCookiesOnly(await readCookiesFromRunningChrome());
-    logBridge("cookies-read", cookies.length, cookies.map((item) => item.name).slice(0, 30));
-  } catch (error) {
-    logBridge("cookies-error", String(error && error.message || error));
-    return {
-      ok: false,
-      count: 0,
-      waiting: true,
-      error: error.message || "No se pudieron leer las cookies de Chrome.",
-    };
-  }
-
-  if (!hasGoogleAuth(cookies)) {
-    return {
-      ok: false,
-      count: 0,
-      waiting: true,
-      error: "Todavía no hay sesión en la ventana Finext de Chrome.",
-    };
-  }
-
-  const count = await applyCookiesToElectron(cookies);
-  logBridge("cookies-applied", count);
-  if (!count) return { ok: false, count: 0, error: "No se pudieron importar las cookies de Google." };
-  return { ok: true, count };
 }
 
 function stopSessionWatch() {
