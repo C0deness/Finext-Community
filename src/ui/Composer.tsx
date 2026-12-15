@@ -1,22 +1,50 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, User } from "../types";
 import { FilePreviewModal } from "./FilePreview";
+import { FileThumb } from "./FileThumb";
 import {
   IconAt,
   IconBlock,
+  IconChevronDown,
   IconClose,
   IconCode,
   IconLink,
   IconList,
   IconMic,
-  IconPaperclip,
   IconPlus,
   IconQuote,
   IconSend,
   IconSlash,
   IconSmile,
 } from "./icons";
+import { ScheduleSendModal } from "./ScheduleSendModal";
 import { isAudioFile, VoicePlayer, VoiceRecorder } from "./VoiceMessage";
+
+function atLocalHour(base: Date, hour: number) {
+  const next = new Date(base);
+  next.setHours(hour, 0, 0, 0);
+  return next;
+}
+
+function scheduleTomorrowNine() {
+  const d = atLocalHour(new Date(), 9);
+  d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+function scheduleNextMondayNine() {
+  const d = atLocalHour(new Date(), 9);
+  const day = d.getDay();
+  const add = day === 1 ? 7 : (8 - day) % 7 || 7;
+  d.setDate(d.getDate() + add);
+  return d.getTime();
+}
+
+function defaultCustomAt() {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+  return d.getTime();
+}
 
 export const EMOJIS = ["👍", "❤️", "😂", "🎉", "✅", "👀", "🔥", "🙏", "🚀", "💡", "😢", "👏", "💯", "✨", "😮", "🤔"];
 
@@ -32,6 +60,8 @@ const SLASH_COMMANDS = [
   { id: "desc", label: "/desc", hint: "Actualiza la descripción", insert: "/desc " },
   { id: "status", label: "/status", hint: "Cambia tu estado", insert: "/status " },
   { id: "remind", label: "/remind", hint: "Recordatorio: /remind 30m texto", insert: "/remind 30m " },
+  { id: "poll", label: "/poll", hint: "Encuesta: /poll pregunta | A | B", insert: "/poll " },
+  { id: "encuesta", label: "/encuesta", hint: "Encuesta: /encuesta pregunta | A | B", insert: "/encuesta " },
   { id: "invitar", label: "/invitar", hint: "Invita a una persona al canal", insert: "/invitar " },
   { id: "me", label: "/me", hint: "Acción en tercera persona", insert: "/me " },
   { id: "shrug", label: "/shrug", hint: "Añade ¯\\_(ツ)_/¯", insert: "/shrug " },
@@ -47,7 +77,7 @@ type Props = {
   users: User[];
   draft?: string;
   onDraft?: (value: string) => void;
-  onSend: (text: string, attachments: Attachment[]) => void;
+  onSend: (text: string, attachments: Attachment[], scheduleAt?: number) => void;
   onType?: () => void;
 };
 
@@ -59,7 +89,12 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customAt, setCustomAt] = useState(() => defaultCustomAt());
   const box = useRef<HTMLTextAreaElement>(null);
+  const scheduleRef = useRef<HTMLDivElement>(null);
+  const canSend = Boolean(text.trim() || files.length);
 
   const openVoice = () => {
     setText("");
@@ -149,20 +184,36 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
     requestAnimationFrame(() => box.current?.focus());
   };
 
-  const submit = () => {
+  const submit = (scheduleAt?: number) => {
     if (/^\/vm\s*$/i.test(text.trim())) {
       openVoice();
       return;
     }
     if (!text.trim() && files.length === 0) return;
-    onSend(text, files);
+    onSend(text, files, scheduleAt);
     setText("");
     onDraft?.("");
     setFiles([]);
     setEmojiOpen(false);
     setMentionAt(null);
     setSlashOpen(false);
+    setScheduleOpen(false);
+    setCustomOpen(false);
   };
+
+  useEffect(() => {
+    if (!scheduleOpen) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (scheduleRef.current?.contains(target)) return;
+      setScheduleOpen(false);
+    };
+    const timer = window.setTimeout(() => window.addEventListener("mousedown", close), 0);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("mousedown", close);
+    };
+  }, [scheduleOpen]);
 
   const sendVoice = (file: Attachment) => {
     onSend("🎙 Mensaje de voz", [file]);
@@ -227,8 +278,9 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
         {files.length > 0 && (
           <div className="pending-files">
             {files.map((file) => (
-              <span key={file.id}>
-                {file.name}
+              <span key={file.id} className="pending-file">
+                <span className="pending-file-thumb" aria-hidden><FileThumb file={file} /></span>
+                <span className="pending-file-name">{file.name}</span>
                 <button type="button" className="icon-btn" onClick={() => setFiles((curr) => curr.filter((item) => item.id !== file.id))} aria-label="Quitar"><IconClose size={14} /></button>
               </span>
             ))}
@@ -280,6 +332,8 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
               setSlashOpen(false);
               setEmojiOpen(false);
               setVoiceOpen(false);
+              setScheduleOpen(false);
+              setCustomOpen(false);
             }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
               e.preventDefault();
@@ -313,9 +367,54 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
           <button type="button" className="icon-btn" title="Mención" onClick={() => update(`${text}@`)}><IconAt size={16} /></button>
           <button type="button" className="icon-btn" title="Comandos" onClick={() => update("/")}><IconSlash size={16} /></button>
           <span className="spacer" />
-          <button type="button" className={text.trim() || files.length ? "send-btn ready" : "send-btn"} onClick={submit} aria-label="Enviar" disabled={!text.trim() && files.length === 0}>
-            <IconSend size={16} />
-          </button>
+          <div className="send-group" ref={scheduleRef}>
+            <button
+              type="button"
+              className={canSend ? "send-btn ready" : "send-btn"}
+              onClick={() => submit()}
+              aria-label="Enviar"
+              disabled={!canSend}
+            >
+              <IconSend size={16} />
+            </button>
+            <button
+              type="button"
+              className={canSend ? "send-split ready" : "send-split"}
+              aria-label="Programar envío"
+              title="Programar envío"
+              disabled={!canSend}
+              onClick={() => {
+                setCustomOpen(false);
+                setScheduleOpen((open) => !open);
+                setEmojiOpen(false);
+              }}
+            >
+              <IconChevronDown size={14} />
+            </button>
+            {scheduleOpen && (
+              <div className="schedule-menu" role="menu">
+                <div className="schedule-menu-title">Programar envío</div>
+                <button type="button" role="menuitem" onClick={() => submit(scheduleTomorrowNine())}>
+                  Mañana a las 9:00
+                </button>
+                <button type="button" role="menuitem" onClick={() => submit(scheduleNextMondayNine())}>
+                  Lunes a las 9:00
+                </button>
+                <div className="schedule-menu-rule" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setCustomAt(defaultCustomAt());
+                    setCustomOpen(true);
+                    setScheduleOpen(false);
+                  }}
+                >
+                  Hora personalizada
+                </button>
+              </div>
+            )}
+          </div>
         </div>
         {emojiOpen && (
           <div className="emoji-pop">
@@ -325,6 +424,12 @@ export function Composer({ placeholder, users, draft, onDraft, onSend, onType }:
           </div>
         )}
       </div>
+      <ScheduleSendModal
+        open={customOpen}
+        initialAt={customAt}
+        onClose={() => setCustomOpen(false)}
+        onConfirm={(at) => submit(at)}
+      />
     </div>
   );
 }
@@ -354,14 +459,16 @@ export function Attachments({ files }: { files: Attachment[] }) {
             <button
               key={file.id}
               type="button"
-              className="file-pill"
+              className="file-pill file-pill-doc"
               title="Doble clic para vista previa"
               onDoubleClick={() => setPreview(file)}
               onClick={(event) => {
                 event.preventDefault();
               }}
             >
-              <span className="file-pill-icon" aria-hidden><IconPaperclip size={14} /></span>
+              <span className="file-pill-thumb" aria-hidden>
+                <FileThumb file={file} />
+              </span>
               <span className="file-pill-name">{file.name}</span>
               <span className="file-pill-hint">Vista previa</span>
             </button>

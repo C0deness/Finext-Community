@@ -109,8 +109,8 @@ export function ChannelMenu(props: Props) {
         <button type="button" onMouseDown={(event) => run(event, props.onRename)}>Cambiar nombre</button>
       </Row>
       <div className="ctx-rule" />
-      <button type="button" onMouseDown={(event) => run(event, props.onSplit)}><Split /> Abrir en vista dividida <kbd>Ctrl+Alt+clic</kbd></button>
-      <button type="button" onMouseDown={(event) => run(event, props.onWindow)}><WindowIcon /> Abrir en nueva ventana <kbd>Ctrl+clic</kbd></button>
+      <button type="button" onMouseDown={(event) => run(event, props.onSplit)}><Split /> Abrir vista dividida</button>
+      <button type="button" onMouseDown={(event) => run(event, props.onWindow)}><WindowIcon /> Abrir en nueva ventana</button>
       {(canLeave || canDelete) && (
         <>
           <div className="ctx-rule" />

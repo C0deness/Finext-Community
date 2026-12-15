@@ -1,6 +1,8 @@
 node_modules/
 dist/
-# Solo se versiona el instalador (.exe); win-unpacked pesa cientos de MB.
+# Instaladores NSIS suelen superar 100 MB (límite GitHub). Generar con npm run dist:win.
+release/**/*.exe
+release/**/*.exe.blockmap
 **/win-unpacked/
 .DS_Store
 Thumbs.db

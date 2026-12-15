@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { formatDay, formatTime } from "../text";
 import type { Attachment, Channel, CommunityState, Message, Reminder, User } from "../types";
 import { FilePreviewModal } from "./FilePreview";
+import { FileThumb } from "./FileThumb";
 import { IconBell, IconLater, IconPaperclip, IconStar } from "./icons";
 
 export type ActivityFilter = "all" | "mentions" | "threads" | "reactions";
@@ -292,7 +293,6 @@ export function FilesPanel(props: {
         {files.map(({ file, message }) => {
           const channel = props.state.channels.find((item) => item.id === message.channelId);
           const author = props.state.users.find((user) => user.id === message.userId);
-          const image = file.mime.startsWith("image/");
           return (
             <article
               key={`${message.id}-${file.id}`}
@@ -300,15 +300,9 @@ export function FilesPanel(props: {
               title="Doble clic para vista previa"
               onDoubleClick={() => setPreview(file)}
             >
-              {image ? (
-                <button type="button" className="file-thumb" onDoubleClick={(event) => { event.stopPropagation(); setPreview(file); }}>
-                  <img src={file.dataUrl} alt={file.name} />
-                </button>
-              ) : (
-                <button type="button" className="file-thumb file-thumb-doc" onDoubleClick={(event) => { event.stopPropagation(); setPreview(file); }}>
-                  {file.name.split(".").pop()?.toUpperCase() || "FILE"}
-                </button>
-              )}
+              <button type="button" className="file-thumb" onDoubleClick={(event) => { event.stopPropagation(); setPreview(file); }}>
+                <FileThumb file={file} />
+              </button>
               <div className="file-meta">
                 <strong title={file.name}>{file.name}</strong>
                 <div className="meta">{author?.name} · {channel ? titleOf(channel, props.state.users, props.me.id) : ""} · {formatDay(message.createdAt)} · doble clic = vista previa</div>

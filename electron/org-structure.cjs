@@ -4,6 +4,82 @@
  */
 
 const SEED_FLAG = "__orgStructureV2";
+const VOICE_SEED_FLAG = "__voiceChannelsV3";
+
+/** Quién puede entrar al canal de voz Dirección (match por nombre o email). */
+const VOICE_DIRECCION_ALLOW = [
+  { id: "roberto", test: (name, email, local) => /roberto/i.test(name) || local.includes("roberto") },
+  { id: "nestor", test: (name, email, local) => /n[eé]stor/i.test(name) || local.includes("nestor") || local.includes("nèstor") },
+  {
+    id: "finext",
+    test: (name, email, local) => /^finext$/i.test(name.trim()) || local === "finext" || local === "finextgp",
+  },
+];
+
+const VOICE_CHANNELS = [
+  {
+    id: "c-voz-general",
+    name: "voz-general",
+    displayName: "Sala general",
+    topic: "Canal de voz abierto del equipo",
+    description: "Entra para hablar con quien esté dentro. Al abrir el canal te unes al audio.",
+  },
+  {
+    id: "c-voz-marketing",
+    name: "voz-marketing",
+    displayName: "Marketing",
+    topic: "Voz · Marketing",
+    description: "Sala de voz del equipo de marketing.",
+  },
+  {
+    id: "c-voz-direccion",
+    name: "voz-direccion",
+    displayName: "Dirección",
+    topic: "Voz · Dirección (restringido)",
+    description: "Sala de voz privada de dirección. Solo Roberto, Finext y Néstor.",
+    private: true,
+    allow: VOICE_DIRECCION_ALLOW,
+  },
+  {
+    id: "c-voz-clientes",
+    name: "voz-clientes",
+    displayName: "Atención al Cliente",
+    topic: "Voz · Atención al cliente",
+    description: "Sala rápida para coordinación de atención al cliente.",
+  },
+  {
+    id: "c-voz-informatica",
+    name: "voz-informatica",
+    displayName: "Equipo Informático",
+    topic: "Voz · Informática",
+    description: "Sala de voz de Informática / desarrollo.",
+  },
+  {
+    id: "c-voz-focus",
+    name: "voz-focus",
+    displayName: "Focus / pair",
+    topic: "Pair programming y focus",
+    description: "Para trabajo en pareja o concentración con audio.",
+  },
+];
+
+function voiceMemberIds(users, def, fallbackIds) {
+  if (!def.private || !Array.isArray(def.allow) || !def.allow.length) {
+    return [...fallbackIds];
+  }
+  const matched = [];
+  for (const rule of def.allow) {
+    const hit = (users || []).find((user) => {
+      const name = String(user.name || "");
+      const email = String(user.email || "").toLowerCase();
+      const local = email.split("@")[0] || "";
+      return rule.test(name, email, local);
+    });
+    if (hit && !matched.includes(hit.id)) matched.push(hit.id);
+  }
+  // Si aún no están cargados esos usuarios, no abrir el canal a todo el mundo.
+  return matched;
+}
 
 const AREAS = [
   {
@@ -348,9 +424,69 @@ function orgSectionsTemplate() {
   }));
 }
 
+function ensureVoiceChannels(space, users) {
+  if (!space || !Array.isArray(space.channels)) return false;
+  const allIds = [...new Set([...(space.memberIds || []), ...(users || []).map((user) => user.id)])];
+  let changed = !space[VOICE_SEED_FLAG];
+
+  for (const def of VOICE_CHANNELS) {
+    const members = voiceMemberIds(users, def, allIds);
+    let channel = space.channels.find((item) => item.id === def.id)
+      || space.channels.find((item) => item.kind === "voice" && item.name === def.name);
+    if (!channel) {
+      channel = {
+        id: def.id,
+        name: def.name,
+        displayName: def.displayName,
+        topic: def.topic,
+        description: def.description,
+        kind: "voice",
+        private: Boolean(def.private),
+        memberIds: [...members],
+        starredBy: [],
+        bookmarks: [],
+        canvas: "",
+        leadUserId: null,
+        areaId: null,
+      };
+      space.channels.push(channel);
+      changed = true;
+    } else {
+      channel.kind = "voice";
+      channel.private = Boolean(def.private);
+      channel.displayName = def.displayName;
+      channel.topic = def.topic;
+      channel.description = def.description;
+      if (def.private) {
+        const nextMembers = [...new Set(members)];
+        const same = nextMembers.length === channel.memberIds.length
+          && nextMembers.every((id) => channel.memberIds.includes(id));
+        if (!same) {
+          channel.memberIds = nextMembers;
+          changed = true;
+        }
+      } else {
+        for (const id of allIds) {
+          if (!channel.memberIds.includes(id)) {
+            channel.memberIds.push(id);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  space[VOICE_SEED_FLAG] = true;
+  return changed;
+}
+
 module.exports = {
   SEED_FLAG,
+  VOICE_SEED_FLAG,
   AREAS,
+  VOICE_CHANNELS,
+  VOICE_DIRECCION_ALLOW,
   ensureOrgStructure,
+  ensureVoiceChannels,
   orgSectionsTemplate,
 };

@@ -62,7 +62,7 @@ No es un CRM genérico ni un marketplace. El catálogo público de vehículos vi
     id: "kb-finext-flujo-operacion",
     title: "Flujo de una operación de financiación",
     areaId: "area-finext",
-    tags: ["operaciones", "flujo", "financiación"],
+    tags: ["sop", "operaciones", "flujo", "financiación"],
     body: `# Flujo de una operación
 
 Ciclo típico en Finext (nombres pueden variar ligeramente en el panel, la lógica es la misma):
@@ -352,7 +352,7 @@ Los informes de operaciones/colaboradores del panel alimentan la conversación d
     id: "kb-seguridad",
     title: "Seguridad y datos · normas del equipo",
     areaId: "area-grupo",
-    tags: ["seguridad", "datos", "RGPD"],
+    tags: ["politica", "seguridad", "datos", "RGPD"],
     body: `# Seguridad
 
 - No compartas contraseñas, tokens ni JSON de Supabase por chat público.
@@ -360,6 +360,29 @@ Los informes de operaciones/colaboradores del panel alimentan la conversación d
 - Cierra sesión en equipos compartidos (CMS, panel, Google).
 - Credenciales compartidas → **Bóveda** (con acceso controlado).
 - Si sospechas de filtración: avisa a dirección + Informática de inmediato.
+`,
+  },
+  {
+    id: "kb-faq-community",
+    title: "FAQ · Finext Community",
+    areaId: "area-grupo",
+    tags: ["faq", "community", "preguntas"],
+    body: `# Preguntas frecuentes
+
+**¿Dónde publico un comunicado oficial?**
+En **Anuncios** (Más → Anuncios o sección Empresa). Si pides confirmación, el equipo debe pulsar «He leído». También se refleja en #anuncios.
+
+**¿Dónde busco una política o procedimiento?**
+En **Base de conocimiento**, pestañas Políticas / SOP / FAQ. El chat no es el archivo.
+
+**¿Cómo encuentro a alguien del equipo?**
+**Directorio**: busca por nombre, filtra por área o presencia, y abre un mensaje directo.
+
+**¿Dónde están las formaciones en vídeo?**
+**Recursos Didácticos**. Desde Conocimiento hay un acceso directo.
+
+**¿Quién aprueba vacaciones?**
+El responsable de área o dirección, en **Ausencias**.
 `,
   },
 ];

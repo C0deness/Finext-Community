@@ -1,6 +1,7 @@
 const { ensureKbSeed } = require("./kb-seed.cjs");
 const { ensureOkrSeed } = require("./okr-engine.cjs");
 const { ensureListsSeed } = require("./lists-seed.cjs");
+const { ensureAnnouncementsSeed } = require("./announcements-seed.cjs");
 
 function blankAccess() {
   return { approverUserIds: [], kbEditorUserIds: [], itUserIds: [] };
@@ -38,6 +39,7 @@ function ensureTeamCollections(space, users) {
   space.absences = Array.isArray(space.absences) ? space.absences : [];
   space.approvals = Array.isArray(space.approvals) ? space.approvals : [];
   space.kbPages = Array.isArray(space.kbPages) ? space.kbPages : [];
+  space.announcements = Array.isArray(space.announcements) ? space.announcements : [];
   space.incidents = Array.isArray(space.incidents) ? space.incidents : [];
   space.releases = Array.isArray(space.releases) ? space.releases : [];
   space.okrs = Array.isArray(space.okrs) ? space.okrs : [];
@@ -45,6 +47,7 @@ function ensureTeamCollections(space, users) {
     ? space.__birthdaysPosted
     : {};
   ensureKbSeed(space, users);
+  ensureAnnouncementsSeed(space, users);
   ensureOkrSeed(space, users);
   ensureListsSeed(space, users);
 }
@@ -138,6 +141,7 @@ function applyTeamOp(state, op, actor, actorId, helpers) {
   state.absences = state.absences || [];
   state.approvals = state.approvals || [];
   state.kbPages = state.kbPages || [];
+  state.announcements = state.announcements || [];
   state.incidents = state.incidents || [];
   state.releases = state.releases || [];
   state.okrs = state.okrs || [];
@@ -282,6 +286,76 @@ function applyTeamOp(state, op, actor, actorId, helpers) {
   if (op.type === "kb.delete") {
     if (!canEditKb(actor, access)) return false;
     state.kbPages = state.kbPages.filter((row) => row.id !== op.id);
+    return true;
+  }
+
+  if (op.type === "announcement.create") {
+    if (!isCeo(actor)) return false;
+    const title = String(op.title || "").trim().slice(0, 180);
+    const body = String(op.body || "").trim().slice(0, 20000);
+    if (!title || !body) return false;
+    const now = Date.now();
+    const row = {
+      id: uid("ann"),
+      title,
+      body,
+      pinned: Boolean(op.pinned),
+      requireAck: op.requireAck !== false,
+      createdBy: actorId,
+      createdAt: now,
+      updatedAt: now,
+      ackUserIds: [],
+      expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(String(op.expiresAt || "")) ? String(op.expiresAt).slice(0, 10) : null,
+    };
+    state.announcements.unshift(row);
+    state.announcements = state.announcements.slice(0, 300);
+    const channel = findAnnounceChannel(state.channels);
+    if (channel) {
+      state.messages.push(blankMessage({
+        channelId: channel.id,
+        userId: actorId,
+        text: `📢 ${title}\n\n${body}${row.requireAck ? "\n\n_(Confirma la lectura en Anuncios)_" : ""}`,
+      }));
+    }
+    return true;
+  }
+
+  if (op.type === "announcement.update") {
+    if (!isCeo(actor)) return false;
+    const item = state.announcements.find((row) => row.id === op.id);
+    if (!item) return false;
+    if (op.title != null) {
+      const title = String(op.title || "").trim().slice(0, 180);
+      if (!title) return false;
+      item.title = title;
+    }
+    if (op.body != null) {
+      const body = String(op.body || "").trim().slice(0, 20000);
+      if (!body) return false;
+      item.body = body;
+    }
+    if (op.pinned != null) item.pinned = Boolean(op.pinned);
+    if (op.requireAck != null) item.requireAck = Boolean(op.requireAck);
+    if ("expiresAt" in op) {
+      item.expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(String(op.expiresAt || ""))
+        ? String(op.expiresAt).slice(0, 10)
+        : null;
+    }
+    item.updatedAt = Date.now();
+    return true;
+  }
+
+  if (op.type === "announcement.delete") {
+    if (!isCeo(actor)) return false;
+    state.announcements = state.announcements.filter((row) => row.id !== op.id);
+    return true;
+  }
+
+  if (op.type === "announcement.ack") {
+    const item = state.announcements.find((row) => row.id === op.id);
+    if (!item) return false;
+    if (!item.ackUserIds.includes(actorId)) item.ackUserIds.push(actorId);
+    item.updatedAt = Date.now();
     return true;
   }
 
@@ -480,6 +554,7 @@ function publicTeamSlice(state, forUserId) {
     absences: state.absences || [],
     approvals: canSeeApprovals(user, access) ? (state.approvals || []) : [],
     kbPages: state.kbPages || [],
+    announcements: state.announcements || [],
     incidents: canSeeIncidents(user, access) ? (state.incidents || []) : [],
     releases: state.releases || [],
     okrs: state.okrs || [],

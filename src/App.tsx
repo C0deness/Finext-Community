@@ -1,20 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useCommunity } from "./net";
-import { formatDay, formatTime, initials, renderRich, sameDay } from "./text";
-import type { Attachment, Channel, CommunityState, GoogleAppId, InboxTab, Message, MoreView, Profile, Rail, User, WorkspaceAppId } from "./types";
+import { formatDay, formatTime, initials, renderRich, sameDay, stripSignMarker } from "./text";
+import { resolveSignDocFromMessage, SignRequestCard } from "./ui/SignRequestCard";
+import type { Attachment, Channel, CommunityState, GoogleAppId, InboxTab, Message, MoreView, Profile, Rail, SignDocument, User, WorkspaceAppId } from "./types";
 import { ChannelMenu, type NotifyMode, type SideSection } from "./ui/ChannelMenu";
 import { ChannelBrowser, ConversationEditor } from "./ui/ChannelBrowser";
 import { Attachments, Composer, EMOJIS } from "./ui/Composer";
 import { FilePreviewModal } from "./ui/FilePreview";
+import { FileThumb } from "./ui/FileThumb";
 import { AppMark, GOOGLE_APPS, GoogleSurface, GoogleUnfurls, useGoogle } from "./ui/GoogleWorkspace";
 import { OutlookSurface } from "./ui/OutlookWorkspace";
 import { isPartnerApp, PartnerSurface } from "./ui/PartnerApps";
 import { Huddle } from "./ui/Huddle";
+import { VoiceChannelView } from "./ui/VoiceChannelView";
 import { canSeeApprovals, canSeeIncidents } from "./access";
 import {
   IconAbsence,
   IconAdmin,
+  IconAnnounce,
   IconApprove,
   IconAt,
   IconBell,
@@ -30,6 +34,7 @@ import {
   IconDirectory,
   IconDm,
   IconExpandSidebar,
+  IconGraduate,
   IconHash,
   IconHelp,
   IconHome,
@@ -37,9 +42,9 @@ import {
   IconList,
   IconLock,
   IconMore,
-  IconPaperclip,
   IconPeople,
   IconPlus,
+  IconPoll,
   IconPrefs,
   IconReply,
   IconRocket,
@@ -47,6 +52,7 @@ import {
   IconSidebar,
   IconSign,
   IconSmile,
+  IconSplit,
   IconStar,
   IconStarFilled,
   IconTarget,
@@ -64,6 +70,7 @@ import { AdminPanel, ClipsPanel, ListsPanel, WorkflowsPanel } from "./ui/SlackPr
 import {
   AbsencesPanel,
   AccessAdminBlock,
+  AnnouncementsPanel,
   ApprovalsPanel,
   BirthdaysPanel,
   DirectoryPanel,
@@ -71,12 +78,14 @@ import {
   KnowledgePanel,
   OkrsPanel,
   ReleasesPanel,
-  TodayPanel,
 } from "./ui/TeamModules";
+import { DailyDashboard } from "./ui/DailyDashboard";
 import { VaultPanel } from "./ui/VaultPanel";
+import { LearningResourcesPanel, LearningSidebar } from "./ui/LearningResources";
 import { SignPanel } from "./ui/SignPanel";
 import { AttendanceModals, FICHAJES_CHANNEL_ID, resolveHoursTarget, type AttendanceModal } from "./ui/AttendanceModals";
 import { LoginParticles } from "./ui/LoginParticles";
+import { parsePollCommand, PollCard, PollModal } from "./ui/PollCard";
 import { SearchPanel } from "./ui/SearchPanel";
 import {
   InboxSidebar,
@@ -183,9 +192,19 @@ function Welcome({ onReady }: { onReady: (profile: Profile) => void }) {
 function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProfile: (profile: Profile) => void; onSignOut: () => void }) {
   const { state, rooms, status, send, onEvent, hubUrl, reconnectHub } = useCommunity(profile);
   const [rail, setRail] = useState<Rail>("home");
-  const [more, setMore] = useState<MoreView>("tasks");
+  const [homeSurface, setHomeSurface] = useState<"dashboard" | "chat">(() => {
+    try {
+      const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+      return params.get("channel") ? "chat" : "dashboard";
+    } catch {
+      return "dashboard";
+    }
+  });
+  const [more, setMore] = useState<MoreView>("today");
+  const [learnDept, setLearnDept] = useState<string | "all">("all");
   const [moreOpen, setMoreOpen] = useState(false);
   const [createMenu, setCreateMenu] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
   const createRoot = useRef<HTMLDivElement>(null);
   const createPopRef = useRef<HTMLDivElement>(null);
@@ -223,6 +242,8 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const [details, setDetails] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [splitPickOpen, setSplitPickOpen] = useState(false);
+  const [focusSignId, setFocusSignId] = useState<string | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
@@ -232,6 +253,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [inHuddle, setInHuddle] = useState(false);
+  const [voiceMic, setVoiceMic] = useState(true);
   const [dividers, setDividers] = useState<Record<string, number>>({});
   const [jumpId, setJumpId] = useState<string | null>(() => new URLSearchParams(location.hash.replace(/^#/, "")).get("msg"));
   const [inboxTab, setInboxTab] = useState<InboxTab>("activity");
@@ -319,7 +341,20 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           return next;
         });
       }
-      if (event.key === "Escape") { setSearchOpen(false); setThreadId(null); setDetails(false); setMoreOpen(false); setCreateMenu(false); setHelpOpen(false); setSpaceOpen(false); setPerson(null); setMenu(null); }
+      if (event.key === "Escape") {
+        setSearchOpen(false);
+        setThreadId(null);
+        setDetails(false);
+        setMoreOpen(false);
+        setCreateMenu(false);
+        setPollOpen(false);
+        setHelpOpen(false);
+        setSpaceOpen(false);
+        setPerson(null);
+        setMenu(null);
+        setSplitPickOpen(false);
+        setSplitId(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -469,6 +504,11 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     setPendingChat(null);
   }, [pendingChat, state]);
 
+  useEffect(() => {
+    const inChat = (rail === "home" || rail === "dms") && !googleView;
+    if (!inChat && splitId) setSplitId(null);
+  }, [rail, googleView, splitId]);
+
   const saveDraft = (id: string, value: string) => {
     setDrafts((curr) => {
       const next = { ...curr, [id]: value };
@@ -499,7 +539,8 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
   const activityCount = activityItems.filter((item) => item.at > (state.reads[`${me.id}:activity`] ?? 0)).length;
   const dueCount = state.reminders.filter((item) => item.userId === me.id && !item.done && item.at <= Date.now()).length;
   const savedCount = state.saved.filter((item) => item.userId === me.id).length;
-  const showChat = (rail === "home" || rail === "dms") && !googleView;
+  const showDashboard = rail === "home" && homeSurface === "dashboard" && !googleView;
+  const showChat = ((rail === "home" && homeSurface === "chat") || rail === "dms") && !googleView;
   const split = splitId && splitId !== channel?.id
     ? state.channels.find((item) => item.id === splitId && item.memberIds.includes(me.id))
     : undefined;
@@ -575,10 +616,22 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     maximizeForEmbed();
   };
 
+  const joinVoice = (id: string) => {
+    setVoiceMic(true);
+    send({ type: "huddle.join", channelId: id });
+    setInHuddle(true);
+  };
+
+  const leaveHuddle = (id = channelId) => {
+    if (id) send({ type: "huddle.leave", channelId: id });
+    setInHuddle(false);
+    setVoiceMic(true);
+  };
+
   const openChannel = (id: string, nextRail?: Rail) => {
-    if (inHuddle && id !== channelId) {
-      send({ type: "huddle.leave", channelId });
-      setInHuddle(false);
+    const next = state.channels.find((item) => item.id === id);
+    if (inHuddle && channelId && channelId !== id) {
+      leaveHuddle(channelId);
     }
     if (id === splitId) setSplitId(channelId && channelId !== id ? channelId : null);
     holdUnread.current = null;
@@ -587,21 +640,67 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     setGoogleView(null);
     restoreAfterEmbed();
     setThreadId(null);
-    const kind = state.channels.find((item) => item.id === id)?.kind;
-    setRail(nextRail || (kind === "channel" ? "home" : "dms"));
+    const kind = next?.kind;
+    const targetRail = nextRail || (kind === "dm" || kind === "group" ? "dms" : "home");
+    setRail(targetRail);
+    if (targetRail === "home") setHomeSurface("chat");
+    if (kind === "voice") {
+      joinVoice(id);
+      note(`Entraste a ${next?.displayName || next?.name || "canal de voz"}`);
+    }
+  };
+
+  const openDashboard = () => {
+    if (inHuddle && channelId) leaveHuddle(channelId);
+    hideAllEmbeds();
+    setGoogleView(null);
+    restoreAfterEmbed();
+    setThreadId(null);
+    setDetails(false);
+    setSplitPickOpen(false);
+    setHomeSurface("dashboard");
+    setRail("home");
+    setMore("today");
   };
 
   const openInSplit = (id: string) => {
-    if (!channel || id === channel.id) {
-      note("Elige otro canal para verlo al lado");
+    if (!id || id === channel?.id) {
       setMenu(null);
+      setSplitPickOpen(true);
       return;
     }
     setSplitId(id);
+    setSplitPickOpen(false);
     setGoogleView(null);
-    setRail("home");
-    note("Vista dividida");
+    if (rail !== "home" && rail !== "dms") {
+      setRail(channel?.kind === "dm" || channel?.kind === "group" ? "dms" : "home");
+    }
+    note("Vista dividida abierta");
     setMenu(null);
+  };
+
+  const closeSplit = () => {
+    setSplitId(null);
+    setSplitPickOpen(false);
+    note("Vista dividida cerrada");
+  };
+
+  const openMoreView = (id: MoreView) => {
+    hideAllEmbeds();
+    setGoogleView(null);
+    setSplitId(null);
+    setSplitPickOpen(false);
+    setThreadId(null);
+    setDetails(false);
+    setMore(id);
+    setRail("more");
+    setMoreOpen(false);
+  };
+
+  const openSignDocument = (docId: string) => {
+    setFocusSignId(docId);
+    openMoreView("sign");
+    note("Abriendo documento para firmar");
   };
 
   const markUnread = (message: Message) => {
@@ -611,8 +710,47 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
     note("Marcado como no leído");
   };
 
-  const post = (targetId: string, text: string, attachments: Attachment[], parentId: string | null) => {
+  const createPoll = (targetId: string, question: string, options: string[], anonymous = false) => {
+    send({
+      type: "op",
+      op: {
+        type: "poll.create",
+        channelId: targetId,
+        question,
+        options,
+        anonymous,
+      },
+    });
+    note("Encuesta publicada");
+  };
+
+  const post = (targetId: string, text: string, attachments: Attachment[], parentId: string | null, scheduleAt?: number) => {
     const trimmed = text.trim();
+    if (scheduleAt && Number.isFinite(scheduleAt) && scheduleAt > Date.now() + 5000) {
+      send({
+        type: "op",
+        op: {
+          type: "message.add",
+          channelId: targetId,
+          parentId,
+          text,
+          attachments,
+          scheduleAt,
+        },
+      });
+      note(`Mensaje programado · ${new Date(scheduleAt).toLocaleString("es-ES", { weekday: "short", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}`);
+      return;
+    }
+    if (/^\/(?:poll|encuesta)\b/i.test(trimmed)) {
+      const parsed = parsePollCommand(trimmed);
+      if (parsed) {
+        createPoll(targetId, parsed.question, parsed.options, false);
+        return;
+      }
+      setPollOpen(true);
+      note("Completa la encuesta o usa /poll pregunta | A | B");
+      return;
+    }
     if (/^\/g(?:doc|sheet|meet|evento|tarea)\b/i.test(trimmed)) {
       void runGoogle(targetId, trimmed, parentId);
       return;
@@ -636,8 +774,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
       return;
     }
     if (/^\/firma(?:r|s)?\b/i.test(trimmed) || /^\/sign(?:now)?\b/i.test(trimmed)) {
-      setMore("sign");
-      setRail("more");
+      openMoreView("sign");
       note("Abriendo módulo de firmas");
       return;
     }
@@ -896,7 +1033,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             <IconExpandSidebar />
           </RailButton>
         )}
-        <RailButton label="Inicio" active={rail === "home" && !googleView} onClick={() => { hideAllEmbeds(); setRail("home"); setGoogleView(null); restoreAfterEmbed(); }}><IconHome /></RailButton>
+        <RailButton label="Inicio" active={rail === "home" && !googleView} onClick={openDashboard}><IconHome /></RailButton>
         <RailButton label="Mensajes" active={rail === "dms"} onClick={() => { hideAllEmbeds(); setRail("dms"); setGoogleView(null); restoreAfterEmbed(); }}><IconDm /></RailButton>
         <RailButton
           label="Bandeja"
@@ -961,10 +1098,18 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             send({ type: "huddle.join", channelId: channel.id });
             setInHuddle(true);
           }}
-          onCanvas={() => { setCreateMenu(false); setGoogleView(null); setMore("canvas"); setRail("more"); }}
-          onList={() => { setCreateMenu(false); setGoogleView(null); setMore("lists"); setRail("more"); }}
-          onFlow={() => { setCreateMenu(false); setGoogleView(null); setMore("workflows"); setRail("more"); }}
-          onInvite={() => { setCreateMenu(false); setGoogleView(null); setMore("people"); setRail("more"); }}
+          onCanvas={() => { setCreateMenu(false); openMoreView("canvas"); }}
+          onList={() => { setCreateMenu(false); openMoreView("lists"); }}
+          onFlow={() => { setCreateMenu(false); openMoreView("workflows"); }}
+          onPoll={() => {
+            setCreateMenu(false);
+            if (!channel) { note("Abre un canal para crear la encuesta"); return; }
+            hideAllEmbeds();
+            setGoogleView(null);
+            setRail("home");
+            setPollOpen(true);
+          }}
+          onInvite={() => { setCreateMenu(false); openMoreView("people"); }}
         />,
         document.body,
       )}
@@ -974,11 +1119,13 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           <button type="button" onClick={() => savePrefs({ ...prefs, labels: false })}><IconMore size={16} /><b>Solo iconos</b>{!prefs.labels && <IconCheck size={14} />}</button>
           <button type="button" onClick={() => { toggleSidebar(); setMoreOpen(false); }}><IconSidebar size={16} /><b>{sidebarCollapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}</b><span>Ctrl+⇧D</span></button>
           {([
-            ["today", "Hoy", <IconToday size={16} key="today" />],
+            ["today", "Panel diario", <IconToday size={16} key="today" />],
+            ["announcements", "Anuncios", <IconAnnounce size={16} key="ann" />],
             ["directory", "Directorio", <IconDirectory size={16} key="dir" />],
+            ["kb", "Conocimiento", <IconBook size={16} key="kb" />],
             ["absences", "Ausencias", <IconAbsence size={16} key="abs" />],
             ...(canSeeApprovals(me, state) ? [["approvals", "Decisiones", <IconApprove size={16} key="apr" />] as const] : []),
-            ["kb", "Conocimiento", <IconBook size={16} key="kb" />],
+            ["learning", "Recursos Didácticos", <IconGraduate size={16} key="learn" />],
             ...(canSeeIncidents(me, state) ? [["incidents", "Incidencias", <IconBug size={16} key="inc" />] as const] : []),
             ["releases", "Lanzamientos", <IconRocket size={16} key="rel" />],
             ["birthdays", "Cumples", <IconCake size={16} key="cake" />],
@@ -994,7 +1141,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             ["admin", "Admin", <IconAdmin size={16} key="a" />],
             ["prefs", "Preferencias", <IconPrefs size={16} key="pr" />],
           ] as const).map(([id, label, icon]) => (
-            <button key={id} type="button" onClick={() => { setMore(id as MoreView); setRail("more"); setMoreOpen(false); }}>{icon}<b>{label}</b></button>
+            <button key={id} type="button" onClick={() => openMoreView(id as MoreView)}>{icon}<b>{label}</b></button>
           ))}
           <button type="button" onClick={() => { setHelpOpen(true); setMoreOpen(false); }}><IconHelp size={16} /><b>Atajos</b><span>Ctrl+/</span></button>
           <button type="button" onClick={() => {
@@ -1024,7 +1171,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             rail={rail}
             state={state}
             me={me}
-            activeId={googleView ? undefined : channel?.id}
+            activeId={googleView || (rail === "home" && homeSurface === "dashboard") ? undefined : channel?.id}
             filter={filter}
             onOpen={(id, nextRail) => openChannel(id, nextRail)}
             onPerson={(id) => startChat([id])}
@@ -1039,8 +1186,10 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             collapsedSections={collapsedSections}
             onToggleSection={toggleSectionCollapse}
             onMenu={(id, x, y) => setMenu({ id, x, y })}
-            onSplit={openInSplit}
             onWindow={(id) => { window.finext?.openWindow(id); setMenu(null); }}
+            rooms={rooms}
+            onModule={(id) => openMoreView(id)}
+            activeModule={null}
           />
         )}
         {rail === "inbox" && (
@@ -1061,12 +1210,21 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             dueCount={dueCount}
           />
         )}
-        {rail === "more" && <StaticList title={{
-          today: "Hoy",
+        {rail === "more" && more === "learning" && (
+          <LearningSidebar
+            departmentId={learnDept}
+            onDepartment={setLearnDept}
+            query={filter}
+          />
+        )}
+        {rail === "more" && more !== "learning" && <StaticList title={{
+          today: "Panel diario",
+          announcements: "Anuncios",
           directory: "Directorio",
           absences: "Ausencias",
           approvals: "Decisiones",
           kb: "Conocimiento",
+          learning: "Recursos Didácticos",
           incidents: "Incidencias",
           releases: "Lanzamientos",
           birthdays: "Cumples",
@@ -1092,7 +1250,35 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         {googleView && googleView !== "outlook" && !isPartnerApp(googleView) && rail === "home" && (
           <GoogleSurface view={googleView} google={google} onOpen={(id) => openConnectedApp(id)} onShare={shareInChannel} />
         )}
-        {showChat && channel && (
+        {showDashboard && (
+          <DailyDashboard
+            state={state}
+            me={me}
+            onOpenChannel={(id) => openChannel(id)}
+            onOpenModule={(id) => {
+              if (id === "inbox") { openInbox("later"); return; }
+              if (id === "activity") { openInbox("activity"); return; }
+              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases" || id === "learning" || id === "okrs" || id === "approvals" || id === "announcements" || id === "directory" || id === "kb") {
+                openMoreView(id as MoreView);
+              }
+            }}
+          />
+        )}
+        {showChat && channel && channel.kind === "voice" && (
+          <VoiceChannelView
+            state={state}
+            channel={channel}
+            me={me}
+            spaceName={spaceName}
+            participantIds={huddleIds}
+            connected={inHuddle}
+            micOn={voiceMic}
+            onJoin={() => joinVoice(channel.id)}
+            onLeave={() => leaveHuddle(channel.id)}
+            onToggleMic={() => setVoiceMic((on) => !on)}
+          />
+        )}
+        {showChat && channel && channel.kind !== "voice" && (
           <Conversation
             state={state}
             channel={channel}
@@ -1110,17 +1296,18 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
               if (found) openChannel(found.id);
             }}
             onThread={setThreadId}
-            onSend={(text, attachments, parentId) => post(channel.id, text, attachments, parentId)}
+            onSend={(text, attachments, parentId, scheduleAt) => post(channel.id, text, attachments, parentId, scheduleAt)}
             onType={() => send({ type: "typing", channelId: channel.id })}
             onReact={(id, emoji) => send({ type: "op", op: { type: "message.react", id, emoji } })}
+            onVote={(messageId, optionId) => send({ type: "op", op: { type: "poll.vote", messageId, optionId } })}
+            onClosePoll={(messageId) => { send({ type: "op", op: { type: "poll.close", messageId } }); note("Encuesta cerrada"); }}
             onPin={(id) => { const pinned = state.messages.find((item) => item.id === id)?.pinned; send({ type: "op", op: { type: "message.pin", id } }); note(pinned ? "Fijado quitado" : "Mensaje fijado"); }}
             onSave={(id) => { const saved = state.saved.some((item) => item.userId === me.id && item.messageId === id); send({ type: "op", op: { type: "message.save", id } }); note(saved ? "Quitado de Más tarde" : "Guardado para más tarde"); }}
             onEdit={(id, text) => { send({ type: "op", op: { type: "message.edit", id, text } }); note("Mensaje editado"); }}
             onDelete={(id) => { send({ type: "op", op: { type: "message.delete", id } }); note("Mensaje eliminado"); }}
             onTask={(message) => {
               send({ type: "op", op: { type: "task.add", title: message.text.slice(0, 120) || "Tarea", detail: message.text, channelId: message.channelId, assigneeId: me.id } });
-              setMore("tasks");
-              setRail("more");
+              openMoreView("tasks");
               note("Tarea creada");
             }}
             onRemind={(message) => { send({ type: "op", op: { type: "reminder.add", at: Date.now() + 3600000, text: message.text.slice(0, 180) || "Mensaje guardado", messageId: message.id } }); note("Recordatorio en 1 hora"); }}
@@ -1130,10 +1317,15 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onSearch={() => setSearchOpen(true)}
             onHuddle={() => { send({ type: "huddle.join", channelId: channel.id }); setInHuddle(true); }}
             onMeet={() => void startMeet()}
+            onSplit={() => setSplitPickOpen(true)}
+            splitActive={Boolean(split)}
             profileId={profile.id}
             onHeaderMenu={(x, y) => { setMenu({ id: channel.id, x, y }); setSpaceOpen(false); setPerson(null); }}
             onOpenPerson={setPerson}
             onUnread={markUnread}
+            onCloseSplit={split ? closeSplit : undefined}
+            signatures={state.signatures || []}
+            onOpenSign={openSignDocument}
           />
         )}
         {rail === "inbox" && inboxTab === "activity" && (
@@ -1254,6 +1446,8 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             state={state}
             me={me}
             channelId={channel?.id || null}
+            focusDocId={focusSignId}
+            onFocusConsumed={() => setFocusSignId(null)}
             onCreate={(payload) => send({ type: "op", op: { type: "sign.create", ...payload } })}
             onSign={(id, signerId, signatureDataUrl) => {
               send({ type: "op", op: { type: "sign.sign", id, signerId, signatureDataUrl } });
@@ -1276,20 +1470,36 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           />
         )}
         {rail === "more" && more === "today" && (
-          <TodayPanel
+          <DailyDashboard
             state={state}
             me={me}
+            onOpenChannel={(id) => openChannel(id)}
             onOpenModule={(id) => {
               if (id === "inbox") { openInbox("later"); return; }
-              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases") {
-                setMore(id);
-                setRail("more");
+              if (id === "activity") { openInbox("activity"); return; }
+              if (id === "sign" || id === "tasks" || id === "absences" || id === "releases" || id === "learning" || id === "okrs" || id === "approvals" || id === "announcements" || id === "directory" || id === "kb") {
+                openMoreView(id as MoreView);
               }
             }}
           />
         )}
+        {rail === "more" && more === "announcements" && (
+          <AnnouncementsPanel
+            state={state}
+            me={me}
+            onSend={(op) => send({ type: "op", op })}
+            onToast={note}
+            onOpenChannel={(id) => openChannel(id)}
+          />
+        )}
         {rail === "more" && more === "directory" && (
-          <DirectoryPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+          <DirectoryPanel
+            state={state}
+            me={me}
+            onSend={(op) => send({ type: "op", op })}
+            onToast={note}
+            onChat={(id) => startChat([id])}
+          />
         )}
         {rail === "more" && more === "absences" && (
           <AbsencesPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
@@ -1298,7 +1508,20 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           <ApprovalsPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
         )}
         {rail === "more" && more === "kb" && (
-          <KnowledgePanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
+          <KnowledgePanel
+            state={state}
+            me={me}
+            onSend={(op) => send({ type: "op", op })}
+            onToast={note}
+            onOpenLearning={() => openMoreView("learning")}
+          />
+        )}
+        {rail === "more" && more === "learning" && (
+          <LearningResourcesPanel
+            departmentId={learnDept}
+            onDepartment={setLearnDept}
+            onToast={note}
+          />
         )}
         {rail === "more" && more === "incidents" && (
           <IncidentsPanel state={state} me={me} onSend={(op) => send({ type: "op", op })} onToast={note} />
@@ -1369,14 +1592,16 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
               if (found) openChannel(found.id);
             }}
             onThread={setThreadId}
-            onSend={(text, attachments, parentId) => post(split.id, text, attachments, parentId)}
+            onSend={(text, attachments, parentId, scheduleAt) => post(split.id, text, attachments, parentId, scheduleAt)}
             onType={() => send({ type: "typing", channelId: split.id })}
             onReact={(id, emoji) => send({ type: "op", op: { type: "message.react", id, emoji } })}
+            onVote={(messageId, optionId) => send({ type: "op", op: { type: "poll.vote", messageId, optionId } })}
+            onClosePoll={(messageId) => { send({ type: "op", op: { type: "poll.close", messageId } }); note("Encuesta cerrada"); }}
             onPin={(id) => { const pinned = state.messages.find((item) => item.id === id)?.pinned; send({ type: "op", op: { type: "message.pin", id } }); note(pinned ? "Fijado quitado" : "Mensaje fijado"); }}
             onSave={(id) => { const saved = state.saved.some((item) => item.userId === me.id && item.messageId === id); send({ type: "op", op: { type: "message.save", id } }); note(saved ? "Quitado de Más tarde" : "Guardado para más tarde"); }}
             onEdit={(id, text) => { send({ type: "op", op: { type: "message.edit", id, text } }); note("Mensaje editado"); }}
             onDelete={(id) => { send({ type: "op", op: { type: "message.delete", id } }); note("Mensaje eliminado"); }}
-            onTask={(message) => { send({ type: "op", op: { type: "task.add", title: message.text.slice(0, 120) || "Tarea", detail: message.text, channelId: message.channelId, assigneeId: me.id } }); setMore("tasks"); setRail("more"); note("Tarea creada"); }}
+            onTask={(message) => { send({ type: "op", op: { type: "task.add", title: message.text.slice(0, 120) || "Tarea", detail: message.text, channelId: message.channelId, assigneeId: me.id } }); openMoreView("tasks"); note("Tarea creada"); }}
             onRemind={(message) => { send({ type: "op", op: { type: "reminder.add", at: Date.now() + 3600000, text: message.text.slice(0, 180) || "Mensaje guardado", messageId: message.id } }); note("Recordatorio en 1 hora"); }}
             onCopy={(text, label) => { void copyText(text, label); }}
             onStar={() => send({ type: "op", op: { type: "channel.star", id: split.id } })}
@@ -1386,9 +1611,13 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
             onMeet={() => void startMeet(split)}
             profileId={profile.id}
             onHeaderMenu={(x, y) => { setMenu({ id: split.id, x, y }); setSpaceOpen(false); setPerson(null); }}
-            onCloseSplit={() => setSplitId(null)}
+            onCloseSplit={closeSplit}
+            onSplit={() => setSplitPickOpen(true)}
+            splitActive
             onOpenPerson={setPerson}
             onUnread={markUnread}
+            signatures={state.signatures || []}
+            onOpenSign={openSignDocument}
           />
         </section>
       )}
@@ -1401,7 +1630,7 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           draft={drafts[`thread:${threadId}`] || ""}
           onDraft={(value) => saveDraft(`thread:${threadId}`, value)}
           onClose={() => setThreadId(null)}
-          onSend={(text, attachments) => post(channel.id, text, attachments, threadId)}
+          onSend={(text, attachments, scheduleAt) => post(channel.id, text, attachments, threadId, scheduleAt)}
           onReact={(id, emoji) => send({ type: "op", op: { type: "message.react", id, emoji } })}
         />
       )}
@@ -1433,11 +1662,14 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         <Huddle
           me={me}
           channelId={channel.id}
-          channelLabel={titleOf(channel, state.users, me.id)}
+          channelLabel={channel.kind === "voice" ? (channel.displayName || channel.name) : titleOf(channel, state.users, me.id)}
           peers={huddleIds.filter((id) => id !== me.id).map((id) => state.users.find((user) => user.id === id)).filter((user): user is User => Boolean(user))}
           send={send}
           onEvent={onEvent}
-          onLeave={() => setInHuddle(false)}
+          mode={channel.kind === "voice" ? "voice" : "meeting"}
+          chrome={channel.kind !== "voice"}
+          micEnabled={channel.kind === "voice" ? voiceMic : undefined}
+          onLeave={() => leaveHuddle(channel.id)}
         />
       )}
       {searchOpen && (
@@ -1480,6 +1712,39 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
         );
       })()}
       {createOpen && <CreateChannel onClose={() => setCreateOpen(false)} onCreate={(name, topic, description, isPrivate) => { send({ type: "op", op: { type: "channel.create", name, topic, description, private: isPrivate } }); setCreateOpen(false); note("Canal creado"); }} />}
+      {splitPickOpen && (
+        <div className="modal-back" onMouseDown={() => setSplitPickOpen(false)}>
+          <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+            <h2>Abrir vista dividida</h2>
+            <p className="modal-lead">Elige qué quieres ver a la derecha. Un clic y listo.</p>
+            <div className="cards" style={{ maxHeight: 360, overflow: "auto" }}>
+              {visibleChannels.filter((item) => item.id !== channel?.id).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="card"
+                  style={{ cursor: "pointer" }}
+                  onClick={() => openInSplit(item.id)}
+                >
+                  <strong>{item.kind === "channel" ? `#${item.name}` : titleOf(item, state.users, me.id)}</strong>
+                  <div className="meta">{item.kind === "channel" ? "Canal" : item.kind === "dm" ? "Mensaje directo" : "Grupo"}</div>
+                </button>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <button className="ghost-btn" type="button" onClick={() => setSplitPickOpen(false)}>Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <PollModal
+        open={pollOpen}
+        onClose={() => setPollOpen(false)}
+        onCreate={({ question, options, anonymous }) => {
+          if (!channel) { note("Abre un canal para publicar la encuesta"); return; }
+          createPoll(channel.id, question, options, anonymous);
+        }}
+      />
       {dmOpen && <NewMessage users={state.users.filter((user) => user.id !== me.id)} onClose={() => setDmOpen(false)} onStart={startChat} />}
       {flowOpen && <FlowDialog onClose={() => setFlowOpen(false)} onCreate={(text, at) => { send({ type: "op", op: { type: "reminder.add", text, at } }); setFlowOpen(false); setLaterFilter("reminders"); openInbox("later"); note("Flujo programado"); }} />}
       {profileOpen && (
@@ -1520,10 +1785,10 @@ function Workspace({ profile, onProfile, onSignOut }: { profile: Profile; onProf
           activeId={state.activeWorkspaceId || ""}
           onClose={() => setSpaceOpen(false)}
           onInvite={() => { setDmOpen(true); setSpaceOpen(false); }}
-          onPrefs={() => { setMore("prefs"); setRail("more"); setSpaceOpen(false); }}
-          onTasks={() => { setMore("tasks"); setRail("more"); setSpaceOpen(false); }}
+          onPrefs={() => { openMoreView("prefs"); setSpaceOpen(false); }}
+          onTasks={() => { openMoreView("tasks"); setSpaceOpen(false); }}
           onActivity={() => { openInbox("activity"); setSpaceOpen(false); }}
-          onPeople={() => { setMore("people"); setRail("more"); setSpaceOpen(false); }}
+          onPeople={() => { openMoreView("people"); setSpaceOpen(false); }}
           onApps={() => { openConnectedApp("directory"); setSpaceOpen(false); }}
           onSwitch={(id) => { send({ type: "op", op: { type: "workspace.switch", id } }); setChannelId("c-general"); setSpaceOpen(false); note("Espacio cambiado"); }}
           onCreate={() => {
@@ -1730,6 +1995,7 @@ function CreateMenu({
   onCanvas,
   onList,
   onFlow,
+  onPoll,
   onInvite,
 }: {
   menuRef?: RefObject<HTMLDivElement | null>;
@@ -1740,6 +2006,7 @@ function CreateMenu({
   onCanvas: () => void;
   onList: () => void;
   onFlow: () => void;
+  onPoll: () => void;
   onInvite: () => void;
 }) {
   return (
@@ -1757,6 +2024,11 @@ function CreateMenu({
       <button type="button" onClick={onHuddle}>
         <CreateGlyph tone="huddle"><IconVideo size={18} /></CreateGlyph>
         <span><strong>Junta</strong><em>Inicia un chat de audio o vídeo</em></span>
+      </button>
+      <button type="button" onClick={onPoll}>
+        <CreateGlyph tone="poll"><IconPoll size={18} /></CreateGlyph>
+        <span><strong>Encuesta</strong><em>Pregunta al equipo y recoge votos en el canal</em></span>
+        <kbd>/poll</kbd>
       </button>
       <button type="button" onClick={onCanvas}>
         <CreateGlyph tone="canvas"><IconCanvas size={18} /></CreateGlyph>
@@ -1789,11 +2061,17 @@ function RailButton({ children, label, active, onClick, badge }: { children: Rea
   );
 }
 
+function presenceLabel(presence: User["presence"]) {
+  if (presence === "online") return "En línea";
+  if (presence === "away") return "Ausente";
+  return "Desconectado";
+}
+
 function Avatar({ user, small }: { user: User; small?: boolean }) {
   return (
-    <span className={small ? "avatar-sm" : "avatar"} style={{ background: user.color }} aria-hidden>
-      <span className="avatar-initials">{initials(user.name)}</span>
-      <i className={`presence ${user.presence}`} />
+    <span className={small ? "avatar-sm" : "avatar"} style={{ background: user.color }} title={`${user.name} · ${presenceLabel(user.presence)}`}>
+      <span className="avatar-initials" aria-hidden>{initials(user.name)}</span>
+      <i className={`presence ${user.presence || "offline"}`} aria-hidden />
     </span>
   );
 }
@@ -1802,11 +2080,18 @@ function Conversation(props: {
   state: CommunityState; channel: Channel; me: User; threadId: string | null; dividerAt: number | null; jumpId: string | null; typingName: string;
   huddleCount: number; inHuddle: boolean; draft: string;
   onDraft: (value: string) => void; onOpenChannel: (name: string) => void; onThread: (id: string | null) => void;
-  onSend: (text: string, attachments: Attachment[], parentId: string | null) => void; onType: () => void;
-  onReact: (id: string, emoji: string) => void; onPin: (id: string) => void; onSave: (id: string) => void;
+  onSend: (text: string, attachments: Attachment[], parentId: string | null, scheduleAt?: number) => void; onType: () => void;
+  onReact: (id: string, emoji: string) => void;
+  onVote: (messageId: string, optionId: string) => void;
+  onClosePoll: (messageId: string) => void;
+  onPin: (id: string) => void; onSave: (id: string) => void;
   onEdit: (id: string, text: string) => void; onDelete: (id: string) => void; onTask: (message: Message) => void;
   onRemind: (message: Message) => void; onCopy: (text: string, label: string) => void; onStar: () => void; onDetails: () => void; onSearch: () => void; onHuddle: () => void; onMeet: () => void; profileId: string;
+  onSplit?: () => void;
+  splitActive?: boolean;
   onHeaderMenu: (x: number, y: number) => void; onCloseSplit?: () => void; onOpenPerson: (user: User) => void; onUnread: (message: Message) => void;
+  signatures?: SignDocument[];
+  onOpenSign?: (docId: string) => void;
 }) {
   const { state, channel, me } = props;
   const listRef = useRef<HTMLDivElement>(null);
@@ -1835,6 +2120,12 @@ function Conversation(props: {
   const starred = channel.starredBy.includes(me.id);
   return (
     <>
+      {props.splitActive && props.onCloseSplit && (
+        <div className="split-banner">
+          <span>Vista dividida activa</span>
+          <button className="ghost-btn" type="button" onClick={props.onCloseSplit}>Cerrar vista dividida</button>
+        </div>
+      )}
       <header className="channel-head">
         <div className="channel-head-top">
           <button className="header-name" type="button" onClick={(event) => props.onHeaderMenu(event.clientX, event.clientY)}>
@@ -1853,9 +2144,18 @@ function Conversation(props: {
             <button className="members-pill" type="button" title="Miembros" onClick={props.onDetails}>{members.length}</button>
             <button className="huddle-btn" type="button" onClick={props.onHuddle}><IconVideo /> Reunión</button>
             <button className="meet-btn" type="button" onClick={props.onMeet}>Meet</button>
+            {!props.splitActive && props.onSplit && (
+              <button className="ghost-btn split-open-btn" type="button" title="Abrir vista dividida" onClick={props.onSplit}>
+                <IconSplit size={15} /> Ver al lado
+              </button>
+            )}
             <button className="icon-btn" type="button" title="Buscar" onClick={props.onSearch}><IconSearch /></button>
             <button className="icon-btn" type="button" title="Más acciones" onClick={(event) => props.onHeaderMenu(event.clientX, event.clientY)}><IconMore size={16} /></button>
-            {props.onCloseSplit && <button className="icon-btn" type="button" title="Cerrar vista dividida" onClick={props.onCloseSplit}><IconClose size={16} /></button>}
+            {props.onCloseSplit && (
+              <button className="ghost-btn split-close-btn" type="button" title="Cerrar vista dividida" onClick={props.onCloseSplit}>
+                <IconClose size={15} /> Cerrar split
+              </button>
+            )}
           </div>
         </div>
         <div className="channel-tabs">
@@ -1886,7 +2186,9 @@ function Conversation(props: {
                 title="Doble clic para vista previa"
                 onDoubleClick={() => setPreviewFile(file)}
               >
-                <span className="pinned-file-icon" aria-hidden><IconPaperclip size={14} /></span>
+                <span className="pinned-file-thumb" aria-hidden>
+                  <FileThumb file={file} />
+                </span>
                 <span className="pinned-file-name">{file.name}</span>
                 <span className="pinned-file-action">Vista previa</span>
               </button>
@@ -1950,6 +2252,8 @@ function Conversation(props: {
                 onOpenChannel={props.onOpenChannel}
                 onThread={() => props.onThread(message.id)}
                 onReact={props.onReact}
+                onVote={props.onVote}
+                onClosePoll={props.onClosePoll}
                 onPin={props.onPin}
                 onSave={props.onSave}
                 onEdit={props.onEdit}
@@ -1960,13 +2264,15 @@ function Conversation(props: {
                 onCopy={(text, label) => props.onCopy(text, label)}
                 onOpenPerson={props.onOpenPerson}
                 profileId={props.profileId}
+                signatures={props.signatures || state.signatures || []}
+                onOpenSign={props.onOpenSign}
               />
             </div>
           );
         })}
       </div>
       <div className="typing">{props.typingName ? `${props.typingName} está escribiendo…` : ""}</div>
-      <Composer users={state.users} placeholder={`Enviar un mensaje a ${titleOf(channel, state.users, me.id)}`} draft={props.draft} onDraft={props.onDraft} onType={props.onType} onSend={(text, attachments) => props.onSend(text, attachments, null)} />
+      <Composer users={state.users} placeholder={`Enviar un mensaje a ${titleOf(channel, state.users, me.id)}`} draft={props.draft} onDraft={props.onDraft} onType={props.onType} onSend={(text, attachments, scheduleAt) => props.onSend(text, attachments, null, scheduleAt)} />
       <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
     </>
   );
@@ -1975,9 +2281,13 @@ function Conversation(props: {
 function MessageRow(props: {
   message: Message; user?: User; users: User[]; me: User; saved: boolean; replies: number;
   onOpenChannel: (name: string) => void; onThread: () => void; onReact: (id: string, emoji: string) => void;
+  onVote: (messageId: string, optionId: string) => void;
+  onClosePoll: (messageId: string) => void;
   onPin: (id: string) => void; onSave: (id: string) => void; onEdit: (id: string, text: string) => void;
   onDelete: (id: string) => void; onTask: () => void; onRemind: () => void; onUnread: () => void;
   onCopy: (text: string, label: string) => void; onOpenPerson: (user: User) => void; profileId: string;
+  signatures?: SignDocument[];
+  onOpenSign?: (docId: string) => void;
 }) {
   const { message, user } = props;
   const [editing, setEditing] = useState(false);
@@ -1985,6 +2295,14 @@ function MessageRow(props: {
   const [reactOpen, setReactOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const mine = message.userId === props.me.id;
+  const signDoc = !message.deleted && props.onOpenSign
+    ? resolveSignDocFromMessage({
+      text: message.text,
+      attachments: message.attachments || [],
+      signatures: props.signatures || [],
+      me: props.me,
+    })
+    : null;
   return (
     <article className="msg" data-msg={message.id}>
       {user ? <Avatar user={user} /> : <span className="avatar" />}
@@ -2002,12 +2320,37 @@ function MessageRow(props: {
           </form>
         ) : (
           <div className={message.deleted ? "body deleted" : "body"}>
-            {message.deleted ? "Este mensaje fue eliminado." : renderRich(message.text, props.users, props.onOpenChannel, props.me)}
-            {message.editedAt && !message.deleted && <span className="edited">(editado)</span>}
+            {message.deleted
+              ? "Este mensaje fue eliminado."
+              : message.poll
+                ? null
+                : renderRich(message.text, props.users, props.onOpenChannel, props.me)}
+            {message.editedAt && !message.deleted && !message.poll && <span className="edited">(editado)</span>}
           </div>
         )}
-        {!message.deleted && <Attachments files={message.attachments} />}
-        {!message.deleted && <GoogleUnfurls text={message.text} profileId={props.profileId} />}
+        {!message.deleted && message.poll && (
+          <PollCard
+            poll={message.poll}
+            me={props.me}
+            users={props.users}
+            mine={mine}
+            onVote={(optionId) => props.onVote(message.id, optionId)}
+            onClose={() => props.onClosePoll(message.id)}
+          />
+        )}
+        {!message.deleted && signDoc && props.onOpenSign && (
+          <SignRequestCard
+            doc={signDoc}
+            me={props.me}
+            attachment={message.attachments?.[0] || null}
+            onOpen={props.onOpenSign}
+          />
+        )}
+        {!message.deleted && !signDoc && <Attachments files={message.attachments} />}
+        {!message.deleted && signDoc && message.attachments.length > 1 && (
+          <Attachments files={message.attachments.slice(1)} />
+        )}
+        {!message.deleted && !message.poll && <GoogleUnfurls text={message.text} profileId={props.profileId} />}
         {message.reactions.length > 0 && (
           <div className="reactions">
             {message.reactions.map((reaction) => (
@@ -2029,7 +2372,7 @@ function MessageRow(props: {
               <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onUnread(); setMoreOpen(false); }}>Marcar como no leído</button>
               <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onRemind(); setMoreOpen(false); }}>Recordarme en 1 hora</button>
               <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onCopy(`${location.href.split("#")[0]}#channel=${message.channelId}&msg=${message.id}`, "Enlace copiado"); setMoreOpen(false); }}>Copiar enlace</button>
-              <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onCopy(message.text, "Texto copiado"); setMoreOpen(false); }}>Copiar texto</button>
+              <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onCopy(stripSignMarker(message.text), "Texto copiado"); setMoreOpen(false); }}>Copiar texto</button>
               <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onPin(message.id); setMoreOpen(false); }}>{message.pinned ? "Quitar fijado" : "Fijar al canal"}</button>
               <button type="button" onMouseDown={(event) => { event.preventDefault(); props.onTask(); setMoreOpen(false); }}>Crear tarea</button>
               {mine && <button type="button" onMouseDown={(event) => { event.preventDefault(); setEditing(true); setMoreOpen(false); }}>Editar mensaje</button>}
@@ -2042,7 +2385,7 @@ function MessageRow(props: {
   );
 }
 
-function Thread(props: { state: CommunityState; me: User; parentId: string; draft: string; onDraft: (value: string) => void; onClose: () => void; onSend: (text: string, attachments: Attachment[]) => void; onReact: (id: string, emoji: string) => void }) {
+function Thread(props: { state: CommunityState; me: User; parentId: string; draft: string; onDraft: (value: string) => void; onClose: () => void; onSend: (text: string, attachments: Attachment[], scheduleAt?: number) => void; onReact: (id: string, emoji: string) => void }) {
   const parent = props.state.messages.find((message) => message.id === props.parentId);
   if (!parent) return null;
   const replies = props.state.messages.filter((message) => message.parentId === props.parentId && !message.deleted);
@@ -2230,7 +2573,7 @@ function Preferences({ prefs, onChange }: { prefs: Prefs; onChange: (prefs: Pref
       <label className="member"><input type="checkbox" checked={prefs.compact} onChange={(e) => onChange({ ...prefs, compact: e.target.checked })} /> Densidad compacta</label>
       <label className="member"><input type="checkbox" checked={prefs.notify} onChange={(e) => onChange({ ...prefs, notify: e.target.checked })} /> Notificaciones de escritorio</label>
       <label className="member"><input type="checkbox" checked={prefs.labels} onChange={(e) => onChange({ ...prefs, labels: e.target.checked })} /> Iconos con texto en la barra</label>
-      <p className="lead">Comandos: /vm, /entrar, /salir, /horas, /firmar, /firmas, /rename, /topic, /desc, /status, /me, /shrug, /remind 30m texto, /invitar Nombre.</p>
+      <p className="lead">Comandos: /vm, /entrar, /salir, /horas, /firmar, /firmas, /poll, /rename, /topic, /desc, /status, /me, /shrug, /remind 30m texto, /invitar Nombre.</p>
     </section>
   );
 }
@@ -2412,7 +2755,7 @@ function Help({ onClose }: { onClose: () => void }) {
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Atajos y comandos</h2>
         <p>Ctrl+K buscar · Ctrl+Mayús+D barra lateral · Ctrl+/ esta ayuda · Esc cierra paneles · Enter envía · Mayús+Enter salto de línea.</p>
-        <p>/vm · /entrar · /salir · /horas [@persona] · /firmar · /firmas · /rename · /topic · /desc · /status · /me · /shrug · /remind 30m texto · /invitar Nombre</p>
+        <p>/vm · /entrar · /salir · /horas [@persona] · /firmar · /firmas · /poll pregunta | A | B · /rename · /topic · /desc · /status · /me · /shrug · /remind 30m texto · /invitar Nombre</p>
         <p>/gdoc título · /gsheet título · /gmeet título · /gevento título · /gtarea título</p>
         <div className="modal-actions"><button className="primary-btn" type="button" onClick={onClose}>Cerrar</button></div>
       </div>
