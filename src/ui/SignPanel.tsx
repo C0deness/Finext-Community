@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Attachment, CommunityState, SignDocument, SignSigner, User } from "../types";
+import { FileThumb } from "./FileThumb";
 import {
   IconCheck,
   IconClose,
@@ -19,6 +20,8 @@ type Props = {
   state: CommunityState;
   me: User;
   channelId: string | null;
+  focusDocId?: string | null;
+  onFocusConsumed?: () => void;
   onCreate: (payload: {
     title: string;
     channelId: string | null;
@@ -213,6 +216,24 @@ export function SignPanel(props: Props) {
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    const id = props.focusDocId;
+    if (!id) return;
+    const doc = docs.find((item) => item.id === id);
+    if (!doc) {
+      props.onFocusConsumed?.();
+      return;
+    }
+    setSelectedId(doc.id);
+    setFilter("pending");
+    const signer = mySigner(doc, props.me);
+    if (doc.status === "sent" && signer?.status === "pending") {
+      setSignDoc(doc);
+      setSignature("");
+    }
+    props.onFocusConsumed?.();
+  }, [props.focusDocId, docs, props.me]);
+
   const channelFiles = useMemo(() => {
     if (!props.channelId) return [] as { messageId: string; file: Attachment }[];
     return props.state.messages
@@ -401,8 +422,8 @@ export function SignPanel(props: Props) {
                       className={`vault-row${active ? " active" : ""}`}
                       onClick={() => setSelectedId(doc.id)}
                     >
-                      <span className="vault-row-av" style={{ background: `hsl(${hashHue(doc.title)} 52% 40%)` }}>
-                        {initials(doc.title)}
+                      <span className="vault-row-av sign-doc-thumb">
+                        <FileThumb file={{ id: doc.id, name: doc.fileName, mime: doc.mime, dataUrl: doc.dataUrl }} />
                       </span>
                       <span className="vault-row-body">
                         <strong>{doc.title}</strong>
@@ -428,8 +449,8 @@ export function SignPanel(props: Props) {
               ) : (
                 <>
                   <div className="vault-detail-head">
-                    <span className="vault-row-av lg" style={{ background: `hsl(${hashHue(selected.title)} 52% 40%)` }}>
-                      {initials(selected.title)}
+                    <span className="vault-row-av lg sign-doc-thumb">
+                      <FileThumb file={{ id: selected.id, name: selected.fileName, mime: selected.mime, dataUrl: selected.dataUrl }} />
                     </span>
                     <div className="vault-detail-titles">
                       <h3>{selected.title}</h3>
@@ -597,8 +618,8 @@ export function SignPanel(props: Props) {
                         if (!title) setTitle(item.file.name.replace(/\.[^.]+$/, ""));
                       }}
                     >
-                      <span className="vault-row-av" style={{ width: 28, height: 28, borderRadius: 8, fontSize: 10, background: `hsl(${hashHue(item.file.name)} 52% 40%)` }}>
-                        {/\.pdf$/i.test(item.file.name) ? "PDF" : "IMG"}
+                      <span className="vault-row-av sign-doc-thumb" style={{ width: 36, height: 36, borderRadius: 8 }}>
+                        <FileThumb file={item.file} />
                       </span>
                       <span className="vault-row-body">
                         <strong>{item.file.name}</strong>

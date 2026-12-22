@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Channel, CommunityState, Rail, User, WorkspaceAppId } from "../types";
+import type { Channel, CommunityState, HuddleMap, MoreView, Rail, User, WorkspaceAppId } from "../types";
 import { AppMark, GOOGLE_APPS } from "./GoogleWorkspace";
 import {
+  IconAnnounce,
   IconAt,
   IconBell,
+  IconBook,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
   IconClock,
   IconCompose,
+  IconDirectory,
   IconFiles,
   IconHash,
   IconLater,
   IconLock,
+  IconMic,
   IconMore,
   IconPlus,
   IconSearch,
@@ -54,6 +58,7 @@ export function loadSidebarCollapsed() {
 }
 
 function titleOf(channel: Channel, users: User[], meId: string) {
+  if (channel.kind === "voice") return channel.displayName || channel.name;
   if (channel.kind === "channel") return channel.displayName || `#${channel.name}`;
   if (channel.displayName) return channel.displayName;
   const others = channel.memberIds.filter((id) => id !== meId).map((id) => users.find((user) => user.id === id)?.name || "Usuario");
@@ -72,10 +77,11 @@ function Avatar({ user, small }: { user: User; small?: boolean }) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+  const status = user.presence === "online" ? "En línea" : user.presence === "away" ? "Ausente" : "Desconectado";
   return (
-    <span className={small ? "avatar-sm" : "avatar"} style={{ background: user.color }} aria-hidden>
-      <span className="avatar-initials">{letters}</span>
-      <i className={`presence ${user.presence}`} />
+    <span className={small ? "avatar-sm" : "avatar"} style={{ background: user.color }} title={`${user.name} · ${status}`}>
+      <span className="avatar-initials" aria-hidden>{letters}</span>
+      <i className={`presence ${user.presence || "offline"}`} aria-hidden />
     </span>
   );
 }
@@ -117,7 +123,6 @@ export function ChannelRow(props: {
   active: boolean;
   onOpen: (id: string) => void;
   onMenu: (id: string, x: number, y: number) => void;
-  onSplit: (id: string) => void;
   onWindow: (id: string) => void;
 }) {
   const { channel, state, me, active } = props;
@@ -129,13 +134,16 @@ export function ChannelRow(props: {
       className={["sn-row", active ? "active" : "", count > 0 ? "unread" : ""].filter(Boolean).join(" ")}
       type="button"
       onClick={(event) => {
-        if (event.ctrlKey && event.altKey) props.onSplit(channel.id);
-        else if (event.ctrlKey) props.onWindow(channel.id);
+        if (event.ctrlKey) props.onWindow(channel.id);
         else props.onOpen(channel.id);
       }}
       onContextMenu={(event) => { event.preventDefault(); props.onMenu(channel.id, event.clientX, event.clientY); }}
     >
-      {channel.kind === "channel" ? (
+      {channel.kind === "voice" ? (
+        <span className="sn-voice" aria-hidden title={channel.private ? "Canal de voz privado" : "Canal de voz"}>
+          {channel.private ? <IconLock size={13} /> : <IconMic size={13} />}
+        </span>
+      ) : channel.kind === "channel" ? (
         channel.id === "c-fichajes" || channel.name === "fichajes" ? (
           <span className="sn-clock" aria-hidden title="Fichajes">
             <IconClock size={13} />
@@ -150,7 +158,7 @@ export function ChannelRow(props: {
       ) : (
         <span className="sn-hash"><IconAt size={13} /></span>
       )}
-      <span className="label">{label}</span>
+      <span className="label">{channel.kind === "voice" ? (channel.displayName || label) : label}</span>
       {channel.starredBy.includes(me.id) && <span className="star" title="Destacado"><IconStar size={11} /></span>}
       {count > 0 && !active && <span className="count">{count > 99 ? "99+" : count}</span>}
       <span
@@ -183,23 +191,50 @@ type NavProps = {
   collapsedSections: Record<string, boolean>;
   onToggleSection: (id: string) => void;
   onMenu: (id: string, x: number, y: number) => void;
-  onSplit: (id: string) => void;
   onWindow: (id: string) => void;
+  rooms?: HuddleMap;
+  onModule?: (id: MoreView) => void;
+  activeModule?: MoreView | null;
 };
 
 export function SideNavList(props: NavProps) {
-  const { rail, state, me, activeId, filter, onOpen, onPerson, onCreate, onBrowse, onNewDm, activeApp, onApp, onDirectory, notifyMap, sections, collapsedSections, onToggleSection, onMenu, onSplit, onWindow } = props;
+  const { rail, state, me, activeId, filter, onOpen, onPerson, onCreate, onBrowse, onNewDm, activeApp, onApp, onDirectory, notifyMap, sections, collapsedSections, onToggleSection, onMenu, onWindow, rooms, onModule, activeModule } = props;
   const q = filter.trim().toLowerCase();
   const mine = state.channels.filter((channel) => channel.memberIds.includes(me.id));
-  const match = (channel: Channel) => titleOf(channel, state.users, me.id).toLowerCase().includes(q) || channel.name.toLowerCase().includes(q);
+  const match = (channel: Channel) => titleOf(channel, state.users, me.id).toLowerCase().includes(q) || channel.name.toLowerCase().includes(q) || String(channel.displayName || "").toLowerCase().includes(q);
   const placed = new Set(sections.flatMap((section) => section.channelIds));
   const visible = (channel: Channel) => notifyMap[channel.id] !== "mute" || channel.id === activeId;
   const starred = mine.filter((channel) => channel.starredBy.includes(me.id) && match(channel) && visible(channel));
   const channels = mine.filter((channel) => channel.kind === "channel" && match(channel) && visible(channel) && !placed.has(channel.id));
-  const dms = mine.filter((channel) => channel.kind !== "channel" && match(channel));
+  const voiceChannels = mine.filter((channel) => channel.kind === "voice" && match(channel) && visible(channel));
+  const dms = mine.filter((channel) => (channel.kind === "dm" || channel.kind === "group") && match(channel));
   const row = (channel: Channel) => (
-    <ChannelRow key={channel.id} channel={channel} state={state} me={me} active={channel.id === activeId} onOpen={onOpen} onMenu={onMenu} onSplit={onSplit} onWindow={onWindow} />
+    <ChannelRow key={channel.id} channel={channel} state={state} me={me} active={channel.id === activeId} onOpen={onOpen} onMenu={onMenu} onWindow={onWindow} />
   );
+  const voiceRow = (channel: Channel) => {
+    const inRoom = rooms?.[channel.id] || [];
+    return (
+      <div key={channel.id} className={`sn-voice-wrap${channel.id === activeId ? " active" : ""}`}>
+        <ChannelRow channel={channel} state={state} me={me} active={channel.id === activeId} onOpen={onOpen} onMenu={onMenu} onWindow={onWindow} />
+        {inRoom.length > 0 && (
+          <ul className="sn-voice-roster">
+            {inRoom.map((id) => {
+              const user = state.users.find((item) => item.id === id);
+              if (!user) return null;
+              return (
+                <li key={id}>
+                  <span className="sn-voice-dot" style={{ background: user.color }} aria-hidden>
+                    {(user.name.split(/\s+/)[0] || "?")[0]?.toUpperCase()}
+                  </span>
+                  <span className="sn-voice-name">{user.name}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="sidebar-scroll sn-scroll">
@@ -212,10 +247,38 @@ export function SideNavList(props: NavProps) {
 
       {rail !== "dms" && (
         <>
+          {onModule && (!q || "anuncios directorio conocimiento empresa".includes(q)) && (
+            <div className="sn-block">
+              <SideSectionHeader
+                id="__empresa"
+                title="Empresa"
+                open={!collapsedSections.__empresa}
+                onToggle={() => onToggleSection("__empresa")}
+              />
+              <SideCollapse open={!collapsedSections.__empresa}>
+                {([
+                  ["announcements", "Anuncios", <IconAnnounce size={13} key="a" />],
+                  ["directory", "Directorio", <IconDirectory size={13} key="d" />],
+                  ["kb", "Conocimiento", <IconBook size={13} key="k" />],
+                ] as const).filter(([, label]) => !q || label.toLowerCase().includes(q) || "empresa".includes(q)).map(([id, label, icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={activeModule === id ? "sn-row active" : "sn-row"}
+                    onClick={() => onModule(id)}
+                  >
+                    <span className="sn-hash">{icon}</span>
+                    <span className="label">{label}</span>
+                  </button>
+                ))}
+              </SideCollapse>
+            </div>
+          )}
+
           {sections.map((section) => {
             const items = section.channelIds
               .map((id) => mine.find((channel) => channel.id === id))
-              .filter((channel): channel is Channel => Boolean(channel && match(channel) && visible(channel)));
+              .filter((channel): channel is Channel => Boolean(channel && channel.kind !== "voice" && match(channel) && visible(channel)));
             if (!items.length && !q) return null;
             if (!items.length) return null;
             const open = !collapsedSections[section.id];
@@ -252,6 +315,25 @@ export function SideNavList(props: NavProps) {
               </button>
             </SideCollapse>
           </div>
+
+          {(voiceChannels.length > 0 || !q) && (
+            <div className="sn-block">
+              <SideSectionHeader
+                id="__voice"
+                title="Canales de voz"
+                open={!collapsedSections.__voice}
+                onToggle={() => onToggleSection("__voice")}
+              />
+              <SideCollapse open={!collapsedSections.__voice}>
+                {voiceChannels.map(voiceRow)}
+                {!voiceChannels.length && (
+                  <div className="sn-row sn-static-hint">
+                    <span className="label">Sin salas de voz aún</span>
+                  </div>
+                )}
+              </SideCollapse>
+            </div>
+          )}
 
           {(GOOGLE_APPS.some((app) => app.name.toLowerCase().includes(q)) || PARTNER_APPS.some((app) => app.name.toLowerCase().includes(q)) || !q || "outlook".includes(q) || "conectar aplicaciones".includes(q) || "finext".includes(q) || "tucoxe".includes(q)) && (
             <div className="sn-block">

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { formatDay, formatTime } from "../text";
 import type { Channel, Clip, CommunityState, TeamList, User, Workflow } from "../types";
+import { ModuleEmpty, ModulePage } from "./ModulePage";
 
 export function ListsPanel(props: {
   state: CommunityState;
@@ -16,52 +17,69 @@ export function ListsPanel(props: {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [channelId, setChannelId] = useState("");
 
+  const spaceName = props.state.workspaces?.find((item) => item.id === props.state.activeWorkspaceId)?.name || "Espacio";
+
   return (
-    <section className="panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <h2 style={{ flex: 1 }}>Listas</h2>
-        <input className="search-input" style={{ maxWidth: 220 }} placeholder="Nombre de la lista" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <select value={channelId} onChange={(e) => setChannelId(e.target.value)} style={{ height: 34, borderRadius: 6, border: "1px solid var(--line)", font: "inherit" }}>
-          <option value="">Sin canal</option>
-          {props.channels.filter((c) => c.kind === "channel").map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}
-        </select>
-        <button
-          className="primary-btn"
-          type="button"
-          onClick={() => {
-            if (!title.trim()) return;
-            props.onCreate(title.trim(), channelId || null);
-            setTitle("");
-          }}
-        >
-          Nueva lista
-        </button>
-      </header>
-      <p className="lead">Checklists compartidos del día a día Finext · tucoxe: onboarding, operaciones, publicaciones, firmas y cierres.</p>
-      <div className="cards">
-        {!lists.length && <p>Aún no hay listas. Reinicia Community para cargar las del equipo o crea una nueva.</p>}
+    <ModulePage
+      className="lists-page"
+      title="Listas"
+      crumbs={[spaceName, "Listas"]}
+      lead="Checklists compartidos del equipo."
+      actions={(
+        <>
+          <input className="search-input" style={{ maxWidth: 200 }} placeholder="Nombre de la lista" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <select className="module-select" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+            <option value="">Sin canal</option>
+            {props.channels.filter((c) => c.kind === "channel").map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}
+          </select>
+          <button
+            className="primary-btn"
+            type="button"
+            onClick={() => {
+              if (!title.trim()) return;
+              props.onCreate(title.trim(), channelId || null);
+              setTitle("");
+            }}
+          >
+            Nueva lista
+          </button>
+        </>
+      )}
+    >
+      <div className="cu-list">
+        {!lists.length && (
+          <ModuleEmpty
+            title="Aún no hay listas"
+            text="Reinicia Community para cargar las del equipo o crea una nueva desde la barra superior."
+          />
+        )}
         {lists.map((list: TeamList) => {
           const channel = props.channels.find((c) => c.id === list.channelId);
           const done = list.items.filter((i) => i.done).length;
+          const open = list.items.filter((i) => !i.done);
+          const closed = list.items.filter((i) => i.done);
           return (
-            <article key={list.id} className="card">
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                <strong>{list.title}</strong>
+            <section key={list.id} className="cu-group">
+              <header className="cu-group-head">
+                <strong className="cu-list-title">{list.title}</strong>
+                <span className="cu-pill cu-pill-todo">{channel ? `#${channel.name}` : "Espacio"}</span>
+                <span className="cu-group-count">{done}/{list.items.length}</span>
                 <button className="ghost-btn" type="button" onClick={() => props.onDelete(list.id)}>Eliminar</button>
-              </div>
-              <div className="meta">{channel ? `#${channel.name}` : "Espacio"} · {done}/{list.items.length} hechas</div>
-              <ul style={{ margin: "10px 0", paddingLeft: 18 }}>
-                {list.items.map((item) => (
-                  <li key={item.id} style={{ marginBottom: 4 }}>
-                    <label style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-                      <input type="checkbox" checked={item.done} onChange={() => props.onToggle(list.id, item.id)} />
-                      <span style={{ textDecoration: item.done ? "line-through" : "none", opacity: item.done ? 0.65 : 1 }}>{item.text}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
+              </header>
+              {open.map((item) => (
+                <div key={item.id} className="cu-row cu-list-item-row">
+                  <button type="button" className="cu-check" aria-label="Marcar" onClick={() => props.onToggle(list.id, item.id)} />
+                  <span className="cu-row-name" title={item.text}>{item.text}</span>
+                </div>
+              ))}
+              {closed.map((item) => (
+                <div key={item.id} className="cu-row cu-list-item-row done">
+                  <button type="button" className="cu-check" aria-label="Reabrir" onClick={() => props.onToggle(list.id, item.id)}>✓</button>
+                  <span className="cu-row-name" title={item.text}>{item.text}</span>
+                </div>
+              ))}
               <form
-                style={{ display: "flex", gap: 8 }}
+                className="cu-add-row"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const text = (drafts[list.id] || "").trim();
@@ -72,18 +90,17 @@ export function ListsPanel(props: {
               >
                 <input
                   className="search-input"
-                  style={{ flex: 1 }}
                   placeholder="Añadir ítem"
                   value={drafts[list.id] || ""}
                   onChange={(e) => setDrafts((curr) => ({ ...curr, [list.id]: e.target.value }))}
                 />
                 <button className="ghost-btn" type="submit">Añadir</button>
               </form>
-            </article>
+            </section>
           );
         })}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -101,11 +118,7 @@ export function WorkflowsPanel(props: {
   const [channelId, setChannelId] = useState("");
 
   return (
-    <section className="panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12 }}>
-        <h2 style={{ flex: 1 }}>Flujos de trabajo</h2>
-      </header>
-      <p className="lead">Automatiza rutinas del grupo: onboarding, reportes, avisos.</p>
+    <ModulePage title="Flujos de trabajo" lead="Automatiza rutinas del grupo: onboarding, reportes y avisos.">
       <div className="card" style={{ marginBottom: 14 }}>
         <label className="field">Nombre<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Bienvenida a nuevos" /></label>
         <label className="field">Canal
@@ -144,7 +157,7 @@ export function WorkflowsPanel(props: {
           </article>
         ))}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -198,12 +211,8 @@ export function ClipsPanel(props: {
   };
 
   return (
-    <section className="panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12 }}>
-        <h2 style={{ flex: 1 }}>Clips</h2>
-      </header>
-      <p className="lead">Graba un vídeo corto y compártelo en el canal activo.</p>
-      <div className="card" style={{ marginBottom: 14 }}>
+    <ModulePage title="Clips" lead="Graba un vídeo corto y compártelo en el canal activo.">
+      <div className="card">
         <label className="field">Título<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field">Nota<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         {!recording ? (
@@ -213,7 +222,7 @@ export function ClipsPanel(props: {
         )}
       </div>
       <div className="cards">
-        {!mine.length && <p>Aún no hay clips.</p>}
+        {!mine.length && <ModuleEmpty title="Aún no hay clips" text="Graba el primero para compartirlo con el canal." />}
         {mine.map((clip: Clip) => {
           const author = props.state.users.find((u) => u.id === clip.userId);
           return (
@@ -231,7 +240,7 @@ export function ClipsPanel(props: {
           );
         })}
       </div>
-    </section>
+    </ModulePage>
   );
 }
 
@@ -250,12 +259,11 @@ export function AdminPanel(props: {
   const people = props.state.users.filter((user) => user.role !== "system");
   const areas = props.state.areas || [];
   return (
-    <section className="panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12 }}>
-        <h2 style={{ flex: 1 }}>Administración</h2>
-        <button className="primary-btn" type="button" onClick={props.onRefreshUsers}>Sincronizar equipo Finext</button>
-      </header>
-      <p className="lead">Estructura del grupo Finext · tucoxe.es. Hub: {props.hubUrl}</p>
+    <ModulePage
+      title="Administración"
+      lead={`Estructura del grupo Finext · tucoxe.es. Hub: ${props.hubUrl}`}
+      actions={<button className="primary-btn" type="button" onClick={props.onRefreshUsers}>Sincronizar equipo Finext</button>}
+    >
       <div className="card">
         <strong>Resumen</strong>
         <div className="meta" style={{ marginTop: 8 }}>
@@ -308,7 +316,7 @@ export function AdminPanel(props: {
 
       {props.accessBlock}
 
-      <h3 style={{ marginTop: 16 }}>Roles detectados</h3>
+      <h3>Roles detectados</h3>
       <div className="cards">
         {(admins.length ? admins : props.state.users.slice(0, 8)).map((user) => (
           <article key={user.id} className="card">
@@ -317,6 +325,6 @@ export function AdminPanel(props: {
           </article>
         ))}
       </div>
-    </section>
+    </ModulePage>
   );
 }

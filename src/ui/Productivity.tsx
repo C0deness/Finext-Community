@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatTime } from "../text";
 import type { Channel, CommunityState, Task, User } from "../types";
+import { ModuleEmpty, ModulePage } from "./ModulePage";
+import { IconCheck, IconPlus, IconStar, IconUser } from "./icons";
+
+const STATUS_META: Record<Task["status"], { label: string; pill: string }> = {
+  doing: { label: "EN CURSO", pill: "cu-pill cu-pill-doing" },
+  todo: { label: "PENDIENTE", pill: "cu-pill cu-pill-todo" },
+  done: { label: "HECHO", pill: "cu-pill cu-pill-done" },
+};
 
 export function TasksBoard(props: {
   state: CommunityState;
@@ -12,9 +20,10 @@ export function TasksBoard(props: {
 }) {
   const [mineOnly, setMineOnly] = useState(false);
   const [query, setQuery] = useState("");
+  const [view, setView] = useState<"list" | "board">("list");
   const columns: { id: Task["status"]; title: string }[] = [
-    { id: "todo", title: "Por hacer" },
     { id: "doing", title: "En curso" },
+    { id: "todo", title: "Pendiente" },
     { id: "done", title: "Hecho" },
   ];
   const filtered = useMemo(() => {
@@ -27,44 +36,128 @@ export function TasksBoard(props: {
     });
   }, [props.state.tasks, props.state.users, props.me.id, mineOnly, query]);
 
+  const spaceName = props.state.workspaces?.find((item) => item.id === props.state.activeWorkspaceId)?.name || "Espacio";
+
   return (
-    <section className="panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
-        <h2 style={{ flex: 1 }}>Tareas</h2>
-        <input className="search-input" style={{ maxWidth: 220 }} placeholder="Filtrar tareas" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <label className="member" style={{ margin: 0 }}><input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} /> Solo mías</label>
-        <button className="ghost-btn" type="button" onClick={props.onGoogle}>Google Tasks</button>
-        <button className="primary-btn" type="button" onClick={props.onCreate}>Nueva tarea</button>
-      </header>
-      <div className="board">
-        {columns.map((column) => (
-          <div key={column.id} className="column">
-            <h3>{column.title} · {filtered.filter((task) => task.status === column.id).length}</h3>
-            {filtered.filter((task) => task.status === column.id).map((task) => {
-              const assignee = props.state.users.find((user) => user.id === task.assigneeId);
-              const overdue = Boolean(task.due && task.status !== "done" && task.due < new Date().toISOString().slice(0, 10));
-              return (
-                <article key={task.id} className={overdue ? "task overdue" : "task"}>
-                  <button type="button" onClick={() => props.onOpen(task.id)} style={{ all: "unset", cursor: "pointer", display: "block", width: "100%" }}>
-                    <strong>{task.title}</strong>
-                    {task.detail && <p>{task.detail}</p>}
-                  </button>
-                  <div className="meta">
-                    <span>{assignee?.name || "Sin responsable"}{task.due ? ` · ${task.due}` : ""}{overdue ? " · atrasada" : ""}</span>
-                    <span>{task.comments.length} coment.</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 4, marginTop: 8, flexWrap: "wrap" }}>
-                    {columns.filter((item) => item.id !== task.status).map((item) => (
-                      <button key={item.id} className="ghost-btn" type="button" onClick={() => props.onMove(task.id, item.id)}>{item.title}</button>
-                    ))}
-                  </div>
-                </article>
-              );
-            })}
+    <ModulePage
+      className="tasks-page"
+      title="Tareas"
+      crumbs={[spaceName, "Tareas"]}
+      tabs={(
+        <>
+          <button type="button" className={view === "list" ? "cu-view-tab on" : "cu-view-tab"} onClick={() => setView("list")}>Lista</button>
+          <button type="button" className={view === "board" ? "cu-view-tab on" : "cu-view-tab"} onClick={() => setView("board")}>Tablero</button>
+        </>
+      )}
+      actions={(
+        <>
+          <button className="ghost-btn cu-toolbar-btn" type="button" onClick={() => setMineOnly((v) => !v)}>
+            <IconUser size={14} /> {mineOnly ? "Todas" : "Asignado"}
+          </button>
+          <input className="search-input" style={{ maxWidth: 180 }} placeholder="Filtrar" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <button className="ghost-btn" type="button" onClick={props.onGoogle}>Google Tasks</button>
+          <button className="primary-btn" type="button" onClick={props.onCreate}><IconPlus size={14} /> Añadir tarea</button>
+        </>
+      )}
+    >
+      {view === "list" ? (
+        <div className="cu-list">
+          <div className="cu-list-toolbar">
+            <span className="meta">Agrupar por estado</span>
+            <IconStar size={14} className="cu-list-fav" />
           </div>
-        ))}
-      </div>
-    </section>
+          {columns.map((column) => {
+            const items = filtered.filter((task) => task.status === column.id);
+            const meta = STATUS_META[column.id];
+            return (
+              <section key={column.id} className="cu-group">
+                <header className="cu-group-head">
+                  <span className={meta.pill}>{meta.label}</span>
+                  <span className="cu-group-count">{items.length}</span>
+                  <button type="button" className="cu-group-add" onClick={props.onCreate} title="Añadir tarea">
+                    <IconPlus size={14} />
+                  </button>
+                </header>
+                <div className="cu-list-cols" aria-hidden="true">
+                  <span className="cu-col-name">Nombre</span>
+                  <span>Asignado</span>
+                  <span>Fecha</span>
+                  <span>Prioridad</span>
+                  <span>Estado</span>
+                  <span />
+                </div>
+                {!items.length && <p className="cu-empty-row">Sin tareas en este estado</p>}
+                {items.map((task) => {
+                  const assignee = props.state.users.find((user) => user.id === task.assigneeId);
+                  const overdue = Boolean(task.due && task.status !== "done" && task.due < new Date().toISOString().slice(0, 10));
+                  return (
+                    <div key={task.id} className={overdue ? "cu-row overdue" : "cu-row"}>
+                      <button type="button" className="cu-check" aria-label="Marcar hecha" onClick={() => props.onMove(task.id, task.status === "done" ? "todo" : "done")}>
+                        {task.status === "done" ? <IconCheck size={12} /> : null}
+                      </button>
+                      <button type="button" className="cu-row-name" title={task.title} onClick={() => props.onOpen(task.id)}>
+                        {task.title}
+                      </button>
+                      <span className="cu-cell cu-assignee" title={assignee?.name || "Sin asignar"}>{assignee?.name || "—"}</span>
+                      <span className={`cu-cell ${overdue ? "overdue" : ""}`} title={task.due || undefined}>{task.due || "—"}</span>
+                      <span className="cu-cell cu-muted">—</span>
+                      <button
+                        type="button"
+                        className={meta.pill}
+                        title="Cambiar estado"
+                        onClick={() => {
+                          const order: Task["status"][] = ["todo", "doing", "done"];
+                          const next = order[(order.indexOf(task.status) + 1) % order.length];
+                          props.onMove(task.id, next);
+                        }}
+                      >
+                        {STATUS_META[task.status].label}
+                      </button>
+                      <button type="button" className="cu-cell cu-comments" onClick={() => props.onOpen(task.id)} title="Comentarios">
+                        {task.comments.length || ""}
+                      </button>
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="board">
+          {columns.map((column) => {
+            const items = filtered.filter((task) => task.status === column.id);
+            return (
+              <div key={column.id} className="column">
+                <h3><span className={STATUS_META[column.id].pill}>{STATUS_META[column.id].label}</span> · {items.length}</h3>
+                {!items.length && <p className="meta" style={{ padding: "4px 6px" }}>Vacío</p>}
+                {items.map((task) => {
+                  const assignee = props.state.users.find((user) => user.id === task.assigneeId);
+                  const overdue = Boolean(task.due && task.status !== "done" && task.due < new Date().toISOString().slice(0, 10));
+                  return (
+                    <article key={task.id} className={overdue ? "task overdue" : "task"}>
+                      <button type="button" onClick={() => props.onOpen(task.id)} style={{ all: "unset", cursor: "pointer", display: "block", width: "100%" }}>
+                        <strong>{task.title}</strong>
+                        {task.detail && <p>{task.detail}</p>}
+                      </button>
+                      <div className="meta">
+                        <span>{assignee?.name || "Sin responsable"}{task.due ? ` · ${task.due}` : ""}{overdue ? " · atrasada" : ""}</span>
+                        <span>{task.comments.length} coment.</span>
+                      </div>
+                      <div style={{ display: "flex", gap: 4, marginTop: 8, flexWrap: "wrap" }}>
+                        {columns.filter((item) => item.id !== task.status).map((item) => (
+                          <button key={item.id} className="ghost-btn" type="button" onClick={() => props.onMove(task.id, item.id)}>{item.title}</button>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </ModulePage>
   );
 }
 
@@ -79,7 +172,13 @@ export function CanvasesPanel(props: {
   const [text, setText] = useState(channel?.canvas || "");
   const [savedAt, setSavedAt] = useState<number | null>(null);
   useEffect(() => { setText(channel?.canvas || ""); }, [channel?.id, channel?.canvas]);
-  if (!channel) return <section className="panel"><h2>Lienzos</h2><p>Crea un canal para empezar un lienzo.</p></section>;
+  if (!channel) {
+    return (
+      <ModulePage title="Lienzos" lead="Documento vivo por canal para briefs, actas y checklists del equipo.">
+        <ModuleEmpty title="Sin canales" text="Crea un canal para empezar un lienzo." />
+      </ModulePage>
+    );
+  }
 
   const save = () => {
     props.onSave(channel.id, text);
@@ -87,13 +186,16 @@ export function CanvasesPanel(props: {
   };
 
   return (
-    <section className="panel">
-      <header className="header" style={{ padding: 0, border: 0, marginBottom: 12 }}>
-        <h2 style={{ flex: 1 }}>Lienzos</h2>
-        <button className="ghost-btn" type="button" onClick={() => props.onOpen(channel.id)}>Abrir #{channel.name}</button>
-        <button className="primary-btn" type="button" onClick={save}>Guardar</button>
-      </header>
-      <p className="lead">Documento vivo por canal para briefs, actas y checklists del equipo.</p>
+    <ModulePage
+      title="Lienzos"
+      lead="Documento vivo por canal para briefs, actas y checklists del equipo."
+      actions={(
+        <>
+          <button className="ghost-btn" type="button" onClick={() => props.onOpen(channel.id)}>Abrir #{channel.name}</button>
+          <button className="primary-btn" type="button" onClick={save}>Guardar</button>
+        </>
+      )}
+    >
       <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
         {channelList.map((item) => (
           <button key={item.id} className={item.id === id ? "primary-btn" : "ghost-btn"} type="button" onClick={() => setId(item.id)}>
@@ -108,10 +210,10 @@ export function CanvasesPanel(props: {
         onBlur={save}
         placeholder={"# Notas del canal\n- Objetivos\n- Decisiones\n- Próximos pasos"}
       />
-      <div className="meta" style={{ marginTop: 8 }}>
+      <div className="meta">
         {savedAt ? `Guardado a las ${formatTime(savedAt)}` : "Se guarda al salir del editor"} · admite Markdown básico en el chat al pegar
       </div>
-    </section>
+    </ModulePage>
   );
 }
 

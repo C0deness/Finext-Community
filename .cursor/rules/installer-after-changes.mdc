@@ -1,0 +1,16 @@
+---
+description: Tras cambios en Finext Community, generar instalador Windows y ejecutarlo
+alwaysApply: true
+---
+
+# Instalador tras cada cambio
+
+Cuando completes cambios funcionales o de UI en este proyecto (`finext-community`):
+
+1. Sube la versión en `package.json` (patch o minor según el alcance).
+2. Genera el instalador: `npm run dist:win`.
+3. Ejecuta el Setup generado en `release/Finext Community Setup X.Y.Z.exe` para que el usuario pueda ver los cambios.
+4. Indica la ruta del instalador en la respuesta.
+
+No hace falta preguntar “¿genero el instalador?”: hazlo por defecto al terminar el trabajo.
+No subas el `.exe` a git (límite 100 MB de GitHub); solo construir y ejecutar en local.

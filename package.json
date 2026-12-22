@@ -1,7 +1,7 @@
 {
   "name": "finext-community",
   "productName": "Finext Community",
-  "version": "1.14.8",
+  "version": "1.20.0",
   "private": true,
   "description": "Finext Community. Hub multi-PC, mensajeria, firmas, fichajes, listas, flujos, clips y boveda de credenciales.",
   "author": "Finext",
@@ -17,10 +17,12 @@
     "dist:mac:unsigned": "vite build && electron-builder --mac dmg -c.mac.identity=null"
   },
   "dependencies": {
+    "pdfjs-dist": "^4.10.38",
     "sql.js": "^1.17.0",
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@fontsource/inter": "^5.3.0",
     "@fontsource/lato": "^5.2.7",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",

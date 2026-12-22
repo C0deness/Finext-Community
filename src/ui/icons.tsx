@@ -20,7 +20,7 @@ function Icon({
       height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -449,6 +449,29 @@ export const IconPause = (props: IconProps = {}) => (
     <Path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
   </Icon>
 );
+export const IconVolume = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M4 10h3.2L12 6.5v11L7.2 14H4z" />
+    <Path d="M15 9.2a3.2 3.2 0 0 1 0 5.6" />
+    <Path d="M17.2 7a5.5 5.5 0 0 1 0 10" />
+  </Icon>
+);
+export const IconVolumeMute = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M4 10h3.2L12 6.5v11L7.2 14H4z" />
+    <Path d="M16 10l4 4M20 10l-4 4" />
+  </Icon>
+);
+export const IconMaximize = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />
+  </Icon>
+);
+export const IconMinimize = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M9 9H4V4M15 9h5V4M9 15H4v5M15 15h5v5" />
+  </Icon>
+);
 export const IconExpandSidebar = (props: IconProps = {}) => (
   <Icon {...props}>
     <Path d="M5 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
@@ -496,6 +519,20 @@ export const IconBook = (props: IconProps = {}) => (
     <Path d="M5 5.5V21.5" />
   </Icon>
 );
+export const IconAnnounce = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M3 11v2a1 1 0 0 0 1 1h1l7 4V6L5 10H4a1 1 0 0 0-1 1z" />
+    <Path d="M14 8.5c1.2.6 2 1.9 2 3.5s-.8 2.9-2 3.5" />
+    <Path d="M16.5 6.5c2 1.1 3.3 3.1 3.3 5.5s-1.3 4.4-3.3 5.5" />
+  </Icon>
+);
+export const IconGraduate = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M3 10.5 12 5l9 5.5-9 5.5z" />
+    <Path d="M7 13v4.2c0 .4.9 1.5 5 1.5s5-1.1 5-1.5V13" />
+    <Path d="M21 10.5V16" />
+  </Icon>
+);
 export const IconBug = (props: IconProps = {}) => (
   <Icon {...props}>
     <Path d="M9 9V7a3 3 0 0 1 6 0v2" />
@@ -521,5 +558,13 @@ export const IconTarget = (props: IconProps = {}) => (
     <Path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" />
     <Path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10z" />
     <Path d="M12 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z" />
+  </Icon>
+);
+export const IconPoll = (props: IconProps = {}) => (
+  <Icon {...props}>
+    <Path d="M5 19V11" />
+    <Path d="M10 19V7" />
+    <Path d="M15 19v-5" />
+    <Path d="M20 19V4" />
   </Icon>
 );
